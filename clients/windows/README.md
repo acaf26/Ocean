@@ -6,11 +6,13 @@ WebSocket like the macOS app does.
 
 ```
 freefall-windows [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
-                 [--mode dry-run|background|guide] [--private APP] [--seconds N]
+                 [--mode dry-run|background|guide|drive] [--private APP | --display N]
+                 [--seconds N] [--yes] [--drive-consent]
 freefall-windows --fake ...      # fake backends, any OS: nothing captured or touched
 ```
 
-Dry-run is the default. Full screen is the default capture scope; `--private
+Dry-run is the default. Full screen (display 1, the primary monitor) is the
+default capture scope; `--display N` shares display N instead. `--private
 APP` (the executable name, e.g. `notepad`) binds the session to the topmost
 running instance of that app (pid plus process creation time). Background
 mode needs `--private APP`: it only acts on the bound app, and a full-screen
@@ -67,11 +69,43 @@ has focus: Windows does not pass input meant for an elevated window to a
 non-elevated process's hooks. Click a normal window first, or close the
 terminal running `freefall-windows`. The client says so before the first frame.
 
-Drive mode needs a consent UI the headless binary does not have, so
-`freefall-windows` refuses `--mode drive` today (TODO in
-`clients/core/src/runner.rs`). The drive fixes above are tested with fakes on
-any OS and, on the Windows runner, by `tests/e2e_windows.rs`; none has run on
-a real desktop yet.
+### Drive mode (experimental)
+
+`--mode drive` moves your real mouse and types with your real keyboard
+(`SendInput`). It runs only after your consent for that one run:
+
+- Without a flag, the client prints a notice (what Drive does, where:
+  display N or only the `--private` app's windows, how to stop it, what is
+  untested) and asks you to type `drive` and press Enter. Enter alone, `y`,
+  `yes` or anything else stops; no terminal (a pipe, a menu entry) stops.
+- `--drive-consent` (the same flag as the macOS headless client) gives it for
+  this run without the question, for scripts and the Start menu entry; the
+  notice is still printed.
+- The consent is never saved: every Drive run asks again. `--yes` accepts the
+  recipients only and never grants Drive; nothing the brain sends can set it.
+  It is asked first, before the brain starts or anything is captured; the
+  recipients question (Enter, or `--yes`) still follows.
+- Drive needs the brain this launch started (or the Start menu entry
+  started): the client proves its owner token. A brain started some other
+  way is refused before anything connects.
+- Drive and Background need per-monitor DPI awareness v2; if Windows forces
+  another (a compatibility setting on the exe), the run stops with what to
+  change instead of clicking in the wrong place.
+- Steps that need a confirmation are denied (the headless client has no
+  dialog): a step the brain's safety check holds for your yes, such as
+  sending or deleting, does not run.
+
+Status: tested with fakes on any OS and on the `windows-latest` CI runner's
+desktop (`tests/e2e_windows.rs`: holds, release, on-target), not yet on a
+physical PC, a scaled display or a second monitor. Reports welcome. Known
+limits: Esc twice may not arrive, and input may be dropped without an error,
+while a window running as administrator has focus (Windows blocks input to
+elevated windows from a normal process); a drag is sent as one move, down,
+move, up batch, which some apps may not follow.
+
+Safest first run: Notepad open, then
+`freefall-windows --mode drive --private notepad --text "type hello world"`
+(input stays on Notepad's windows), type `drive`. Then full screen.
 
 The session sends `platform: "windows"` in `session.create`, so the brain plans
 ctrl shortcuts (`cmd` is the Windows key there), the safety gate confirms
@@ -80,7 +114,9 @@ the Windows shell deny rules.
 
 Coordinates: the client is per-monitor DPI aware (v2), so global points are
 physical pixels and every display reports scale 1. Full-screen capture uses
-the primary monitor (display 1). At startup, `--private APP` picks the monitor
+the primary monitor (display 1), or display N with `--display N` (displays
+after 1 are numbered left to right, then top to bottom; an unknown N lists
+the displays there are). At startup, `--private APP` picks the monitor
 showing the largest part of the app's topmost visible window. It stays on
 that monitor for the session. If you move the app to another monitor, start
 a new session there.
@@ -180,15 +216,22 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
 - **What a user sees.** The installer shows the license, its progress and a
   last page that says where Freefall was installed and that it is in the
   Start menu (WiX's UI extension, pinned to the WiX version). The Start menu
-  entry "Freefall" (all users) runs `freefall.cmd`. It first says that the
-  Windows preview plans each task and shows what it would do, and does not
-  click or type yet. It starts the brain in its own minimized window through
-  `freefall-brain.cmd`, unless a brain already answers. It waits up to a
-  minute for the connection check to pass (`freefall-windows --fake` with no
-  task: fake backends, so the check installs no input hooks and captures no
-  screen), then asks for tasks and runs each one with `freefall-windows` in
-  dry-run. `cmd.exe` runs both launchers, so no new program ships for them;
-  the build writes them with CRLF line ends. Apps and features lists Freefall
+  entry "Freefall" (all users) runs `freefall.cmd`. It first says that
+  Freefall plans each task and shows what it would do (dry-run) unless you
+  pick another mode, and that Drive is experimental. It starts the brain in
+  its own minimized window through `freefall-brain.cmd`, unless a brain
+  already answers. It waits up to a minute for the connection check to pass
+  (`freefall-windows --fake` with no task: fake backends, so the check
+  installs no input hooks and captures no screen), then asks for tasks and
+  runs each one with `freefall-windows` in dry-run. Typing `mode` instead of
+  a task picks the mode for this window: 1 dry-run, 2 background (asks for
+  the app, then `--mode background --private APP`), 3 drive (only when this
+  window started the brain; shows the Drive notice and needs `drive` typed,
+  then `--mode drive --drive-consent`). Acting modes get `--seconds 300`.
+  Enter alone keeps dry-run, and the choice is never saved. It calls
+  `timeout` (or `ping`) from `%SystemRoot%\System32`, so it does not need
+  System32 on PATH. `cmd.exe` runs both launchers, so no new program ships
+  for them; the build writes them with CRLF line ends. Apps and features lists Freefall
   with links to the project and its issues, and removes it.
 - **Package check.** Before installing anything, the `msi` CI job and the
   release job run `scripts/ci/check_msi.py tables` on the built MSI. It reads

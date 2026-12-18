@@ -1,16 +1,20 @@
 @echo off
 rem Freefall (the Start menu entry): start the bundled brain in its own window
 rem unless one already answers, then ask for tasks and run each one with the
-rem Windows client in its default mode, dry-run: nothing is clicked or typed.
+rem Windows client, in dry-run unless the user types mode and picks another:
+rem background (one app, pointer untouched) or drive (real mouse and keyboard,
+rem experimental, after typing drive in this window; never saved).
 rem No program of its own: cmd.exe runs this, and the brain runs through
 rem freefall-brain.cmd (python.exe -I -B).
 setlocal EnableExtensions DisableDelayedExpansion
 title Freefall
 set "HERE=%~dp0"
 set "CLIENT=%HERE%bin\freefall-windows.exe"
+rem timeout and ping by full path: System32 need not be on PATH.
+set "SYS=%SystemRoot%\System32"
 
-echo Windows preview: Freefall plans each task and shows what it would do.
-echo It does not click or type yet.
+echo Freefall plans each task and shows what it would do (dry-run) unless you pick another mode.
+echo Drive mode is experimental.
 echo.
 
 rem Is a brain answering? --fake: fake backends, so the check installs no
@@ -50,8 +54,10 @@ echo Starting the Freefall brain in its own window...
 rem --only-named-hosted: a key in the environment alone never picks a hosted
 rem safety checker or speech-to-text (as the client's own brain start).
 start "Freefall brain" /min "%HERE%freefall-brain.cmd" --only-named-hosted
+rem timeout returns at once when stdin is not a console (the CI test runs this
+rem with stdin from nul); ping is the fallback only when timeout is missing.
 for /l %%i in (1,1,60) do (
-  timeout /t 1 /nobreak >nul
+  if exist "%SYS%\timeout.exe" ("%SYS%\timeout.exe" /t 1 /nobreak >nul 2>&1) else ("%SYS%\ping.exe" -n 2 127.0.0.1 >nul 2>&1)
   "%CLIENT%" --fake >nul 2>&1 && goto ready
 )
 echo The brain did not answer within a minute. Open the "Freefall brain"
@@ -97,6 +103,19 @@ exit /b 1
 echo Freefall is ready. Esc twice stops a task.
 echo The brain keeps running in its own window; close that window to stop it.
 echo.
+rem The mode of this window only: dry-run until the user types mode. Drive's
+rem yes lives in MODE alone, never on disk, and ends with this window.
+set "MODE=dry-run"
+set "APP="
+
+:ask_mode
+if "%MODE%"=="background" goto ask_mode_app
+echo Mode: %MODE%. Type mode to change it.
+goto ask
+:ask_mode_app
+setlocal EnableDelayedExpansion
+echo Mode: background, only in !APP!. Type mode to change it.
+endlocal
 
 :ask
 set "TASK="
@@ -106,7 +125,85 @@ rem Delayed expansion keeps & | < > ^ in the task as text; quotes are dropped
 rem so the task stays one argument.
 setlocal EnableDelayedExpansion
 set "TASK=!TASK:"=!"
+if /i "!TASK!"=="mode" goto mode_typed
+if "!MODE!"=="background" goto run_background
+if "!MODE!"=="drive" goto run_drive
 "!CLIENT!" --text "!TASK!"
+goto task_done
+:run_background
+"!CLIENT!" --mode background --private "!APP!" --seconds 300 --text "!TASK!"
+goto task_done
+:run_drive
+"!CLIENT!" --mode drive --drive-consent --seconds 300 --text "!TASK!"
+:task_done
 endlocal
 echo.
-goto ask
+goto ask_mode
+
+:mode_typed
+endlocal
+:pick_mode
+rem Enter alone or anything else keeps dry-run: never loop on an empty answer
+rem (stdin may be nul).
+echo.
+echo   1  dry-run     plans and shows what it would do; nothing is clicked or typed
+echo   2  background  acts in one app only; your pointer is not moved
+echo   3  drive       your real mouse and keyboard, experimental
+set "PICK="
+set /p "PICK=Pick 1, 2 or 3 (Enter keeps dry-run): "
+setlocal EnableDelayedExpansion
+set "N=1"
+if "!PICK!"=="2" set "N=2"
+if "!PICK!"=="3" set "N=3"
+for %%n in (!N!) do endlocal & set "N=%%n"
+if "%N%"=="2" goto pick_background
+if "%N%"=="3" goto pick_drive
+goto keep_dry_run
+
+:pick_background
+set "APP="
+set /p "APP=Which app? Its program name, for example notepad: "
+if not defined APP goto keep_dry_run
+setlocal EnableDelayedExpansion
+set "APP=!APP:"=!"
+rem The x keeps the loop running when the name was only quotes.
+for /f "delims=" %%a in ("x!APP!") do endlocal & set "APP=%%a"
+set "APP=%APP:~1%"
+if not defined APP goto keep_dry_run
+set "MODE=background"
+echo.
+goto ask_mode
+
+:pick_drive
+rem Drive needs the brain this window started: the client proves its token.
+if not defined FREEFALL_OWNER_TOKEN goto drive_not_ours
+echo.
+echo Drive mode is experimental on Windows: tested with fakes and on a CI desktop, not yet on a physical PC.
+echo Freefall will move your real mouse and type with your real keyboard on your main display.
+echo Esc twice stops everything. Moving the mouse or pressing a key interrupts the current step.
+echo Esc twice may not reach Freefall while a window running as administrator has focus:
+echo click a normal window first, or close this window.
+echo Do not hold Shift, Ctrl, Alt or Win while it works. Steps that need a confirmation are denied.
+echo This yes lasts until you change the mode or close this window. It is not saved.
+set "YES="
+set /p "YES=Type drive and press Enter to allow it (anything else keeps dry-run): "
+setlocal EnableDelayedExpansion
+set "OK=0"
+if /i "!YES!"=="drive" set "OK=1"
+for %%o in (!OK!) do endlocal & set "OK=%%o"
+if not "%OK%"=="1" goto keep_dry_run
+set "MODE=drive"
+echo.
+goto ask_mode
+
+:drive_not_ours
+echo Drive needs the brain this window starts, and a brain was already running
+echo when Freefall started. Close the "Freefall brain" window and this one, then
+echo start Freefall again.
+goto keep_dry_run
+
+:keep_dry_run
+set "MODE=dry-run"
+set "APP="
+echo.
+goto ask_mode

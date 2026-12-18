@@ -13,6 +13,8 @@
 //!   element lines and posted window messages for raw lines in background
 //!   mode, never moving the pointer ([`background`]); SendInput tagged with
 //!   EVENT_TAG only in drive mode, refused while a modifier is held ([`keys`]).
+//!   Drive runs only after this run's consent ([`drive_notice`], asked on
+//!   every run, never saved), with the brain this launch started.
 //! - user monitor: low-level keyboard and mouse hooks; Esc twice stops
 //!   everything, user input takes over ([`hooks`], `win::monitor`).
 //!
@@ -31,9 +33,10 @@ pub mod winlist;
 #[cfg(windows)]
 pub mod win;
 
-use freefall_client_core::consent::Gate;
+use freefall_client_core::consent::{self, Gate};
 use freefall_client_core::fakes;
-use freefall_client_core::runner::{self, Args, FAKE_TARGET, RunHooks};
+use freefall_client_core::protocol::Mode;
+use freefall_client_core::runner::{self, Args, Caps, FAKE_TARGET, RunHooks};
 
 pub const CLIENT_NAME: &str = concat!(
     "freefall-windows/",
@@ -46,7 +49,7 @@ pub const CLIENT_NAME: &str = concat!(
 pub fn disclosure(a: &Args) -> String {
     let what = match &a.private {
         Some(name) => format!("only the windows of {name} (Private mode)"),
-        None => "your full screen (display 1)".into(),
+        None => format!("your full screen (display {})", a.display.unwrap_or(1)),
     };
     format!(
         "Freefall is sharing {what} with the brain at {} until this run ends. \
@@ -57,32 +60,70 @@ pub fn disclosure(a: &Args) -> String {
     )
 }
 
+/// Shown before a Drive run, on every run: what Drive does, how to stop it,
+/// and what is not yet known. With `--drive-consent` it is still shown; the
+/// typed question ([`consent::DRIVE_PROMPT`]) follows it otherwise.
+pub fn drive_notice(a: &Args) -> String {
+    let place = match &a.private {
+        Some(name) => format!("only on {name}'s windows"),
+        None => format!("on display {}", a.display.unwrap_or(1)),
+    };
+    format!(
+        "Drive mode is experimental on Windows: tested with fakes and on a CI desktop, not yet on a physical PC.\n\
+         Freefall will move your real mouse and type with your real keyboard {place}.\n\
+         Esc twice stops everything. Moving the mouse or pressing a key interrupts the current step.\n\
+         Esc twice may not reach Freefall while a window running as administrator has focus (Freefall cannot\n\
+         act in such a window either): click a normal window first, or close this terminal.\n\
+         Do not hold Shift, Ctrl, Alt or Win while it works. Steps that need a confirmation are denied.\n\
+         This is asked on every run and not remembered."
+    )
+}
+
+/// A Drive run whose brain this launch did not start (it holds no token we
+/// gave it): refused before connecting.
+pub const DRIVE_NEEDS_OWN_BRAIN: &str = "nothing done: Drive needs the brain Freefall starts itself, and the brain \
+     at this address was started some other way. Close that brain (the \"Freefall brain\" window or \
+     freefall-brain.cmd) and run again, or start Freefall from the Start menu";
+
 /// The binary: `--fake` runs the fake backends on any OS; otherwise the real
 /// Windows backends (Windows only).
 pub fn main() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let a = match runner::parse_args(&args) {
+    let a = match runner::parse_args_for(&args, Caps { drive: true }) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("{e}");
             return 2;
         }
     };
+    // Drive: the user's yes for this run, first: before a brain starts,
+    // before any backend or hook. Asked every run, never saved; --yes and
+    // the brain have no part in it.
+    let drive_consent = a.mode == Mode::Drive;
+    if drive_consent && let Err(e) = consent::drive_terminal(a.drive_consent, &drive_notice(&a)) {
+        return runner::exit_code(Err(e));
+    }
     let print = |line: String| println!("{line}");
     let result = if a.fake {
         // --fake never starts a brain: it is the Start menu entry's check
-        // for one that already answers.
+        // for one that already answers. A fake Drive run is gated the same
+        // way; it touches nothing.
         let backends = fakes::backends(a.private.as_ref().map(|_| FAKE_TARGET)).0;
-        runner::run_with_output(CLIENT_NAME, &a, backends, RunHooks::fake(), print).map_err(explain)
+        let hooks = RunHooks {
+            drive_consent,
+            ..RunHooks::fake()
+        };
+        runner::run_with_output(CLIENT_NAME, &a, backends, hooks, print).map_err(explain)
     } else {
-        run_real(&a, print)
+        run_real(&a, drive_consent, print)
     };
     runner::exit_code(result)
 }
 
 /// A real run, with the bundled brain started first when none listens
-/// (public #1213), before anything is shared.
-fn run_real(a: &Args, print: impl FnMut(String)) -> Result<(), String> {
+/// (public #1213), before anything is shared. `drive_consent`: this run's
+/// drive gate said yes.
+fn run_real(a: &Args, drive_consent: bool, print: impl FnMut(String)) -> Result<(), String> {
     let exe = std::env::current_exe().unwrap_or_default();
     let ensured = brain::ensure(&a.brain, &exe, brain::START_WAIT)?;
     let mut started = ensured.started;
@@ -97,6 +138,12 @@ fn run_real(a: &Args, print: impl FnMut(String)) -> Result<(), String> {
         ..a.clone()
     };
     let owner_token = ensured.owner_token;
+    // Drive acts only for the brain this launch started (or the Start menu
+    // launcher's): its token proves it. A brain started some other way could
+    // be any program on the port; nothing connects.
+    if a.mode == Mode::Drive && owner_token.is_none() {
+        return Err(DRIVE_NEEDS_OWN_BRAIN.into());
+    }
     // A run without --text only checks the connection: no capture backend,
     // no input hooks; the fake ones stand in and no frame is sent. It still
     // proves the token of the brain this run started.
@@ -104,11 +151,12 @@ fn run_real(a: &Args, print: impl FnMut(String)) -> Result<(), String> {
         let backends = fakes::backends(None).0;
         let hooks = RunHooks {
             owner_token,
+            drive_consent,
             ..RunHooks::fake()
         };
         runner::run_with_output(CLIENT_NAME, a, backends, hooks, print)
     } else {
-        real(a, owner_token, print)
+        real(a, owner_token, drive_consent, print)
     };
     match &mut started {
         // The brain this run started: if it died, its own output says why.
@@ -131,10 +179,11 @@ pub fn explain(error: String) -> String {
 }
 
 #[cfg(windows)]
-fn real(a: &Args, owner_token: Option<String>, output: impl FnMut(String)) -> Result<(), String> {
-    win::init()?;
+fn real(a: &Args, owner_token: Option<String>, drive_consent: bool, output: impl FnMut(String)) -> Result<(), String> {
+    // Acting modes need true per-monitor DPI awareness (physical pixels).
+    win::init(matches!(a.mode, Mode::Drive | Mode::Background))?;
     let target = a.private.as_deref().map(win::find_target).transpose()?;
-    let backends = win::backends(target, a.mode == freefall_client_core::protocol::Mode::Background)?;
+    let backends = win::backends(target, a.mode == Mode::Background)?;
     let monitor = win::monitor::Monitor::start()?;
     let hooks = RunHooks {
         // Unused without --private (full screen binds nothing).
@@ -144,17 +193,19 @@ fn real(a: &Args, owner_token: Option<String>, output: impl FnMut(String)) -> Re
         // What is shared, printed once the user said yes.
         consent: Some(Gate::terminal(a.yes).sharing(disclosure(a))),
         owner_token,
+        drive_consent,
     };
     runner::run_with_output(CLIENT_NAME, a, backends, hooks, output)
 }
 
 #[cfg(not(windows))]
-fn real(a: &Args, owner_token: Option<String>, _: impl FnMut(String)) -> Result<(), String> {
+fn real(a: &Args, owner_token: Option<String>, drive_consent: bool, _: impl FnMut(String)) -> Result<(), String> {
     let _ = RunHooks {
         target: FAKE_TARGET,
         user_events: Box::new(Vec::new),
         consent: Some(Gate::terminal(a.yes)),
         owner_token,
+        drive_consent,
     };
     Err("the real Windows backends run on Windows only; use --fake here".into())
 }
@@ -180,6 +231,44 @@ mod tests {
         );
         let private = runner::parse_args(&["--private".to_string(), "notepad".to_string()]).unwrap();
         assert!(disclosure(&private).contains("only the windows of notepad"));
+        assert!(disclosure(&full).contains("(display 1)"));
+        let second = runner::parse_args(&["--display".to_string(), "2".to_string()]).unwrap();
+        assert!(
+            disclosure(&second).contains("your full screen (display 2)"),
+            "{}",
+            disclosure(&second)
+        );
+    }
+
+    fn drive_args(rest: &[&str]) -> Args {
+        let mut args = vec!["--mode".to_string(), "drive".to_string()];
+        args.extend(rest.iter().map(|s| s.to_string()));
+        runner::parse_args_for(&args, Caps { drive: true }).unwrap()
+    }
+
+    #[test]
+    fn the_drive_notice_says_where_it_acts_how_to_stop_and_what_is_untested() {
+        let full = drive_notice(&drive_args(&[]));
+        assert!(full.contains("real keyboard on display 1."), "{full}");
+        assert!(full.starts_with("Drive mode is experimental on Windows"), "{full}");
+        assert!(full.contains("not yet on a physical PC"), "{full}");
+        assert!(full.contains("Esc twice stops everything"), "{full}");
+        assert!(full.contains("running as administrator"), "{full}");
+        assert!(full.contains("confirmation are denied"), "{full}");
+        assert!(full.contains("asked on every run and not remembered"), "{full}");
+        assert!(full.is_ascii());
+        let second = drive_notice(&drive_args(&["--display", "2"]));
+        assert!(second.contains("real keyboard on display 2."), "{second}");
+        let private = drive_notice(&drive_args(&["--private", "notepad"]));
+        assert!(private.contains("only on notepad's windows."), "{private}");
+        // The notice is not the question: the prompt is added only when asked.
+        assert!(!full.contains(consent::DRIVE_PROMPT.trim()));
+    }
+
+    #[test]
+    fn the_windows_binary_parses_drive_and_linux_style_parsing_does_not() {
+        assert_eq!(drive_args(&[]).mode, Mode::Drive);
+        assert!(runner::parse_args(&["--mode".to_string(), "drive".to_string()]).is_err());
     }
 
     #[test]
@@ -197,7 +286,7 @@ mod tests {
     fn real_backends_say_where_they_run() {
         #[cfg(not(windows))]
         assert!(
-            real(&runner::parse_args(&[]).unwrap(), None, |_| {})
+            real(&runner::parse_args(&[]).unwrap(), None, false, |_| {})
                 .unwrap_err()
                 .contains("Windows only")
         );

@@ -1042,3 +1042,104 @@ fn off_target_window_hints_stay_gated_to_exact_windows_background_post_failures(
     assert_eq!(r[0]["error"], "no_target_app");
     assert!(c.refusal_hints().next().is_none());
 }
+
+#[test]
+fn drive_posts_only_with_consent_and_a_dry_run_session_refuses_drive_lines() {
+    // With consent: a drive click reaches the input backend.
+    let (mut c, mut brain, h) = drive_session();
+    let r = command(&mut brain, &mut c, json!([cmd("c1", "click 640 360")]));
+    assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+    let posted: Vec<String> = h.posted.borrow().iter().map(|(_, e)| e.to_string()).collect();
+    assert_eq!(posted, ["mouse_move 640.5 360.5", "mouse_down left", "mouse_up left"]);
+    assert!(h.posted.borrow().iter().all(|(m, _)| *m == Mode::Drive));
+
+    // The same session without consent: refused, nothing posted.
+    let (client_end, brain_end) = mem_pair();
+    let (backends, h) = fakes::backends(None);
+    let mut cfg = ClientConfig::new("freefall-test/0.1");
+    cfg.mode = Mode::Drive;
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    let mut c = Client::new(cfg, client_end, backends);
+    c.start(T).unwrap();
+    assert_eq!(brain.expect("session.create")["drive_consent"], json!(false));
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    let r = command(&mut brain, &mut c, json!([cmd("c1", "click 640 360")]));
+    assert_eq!(r[0]["error"], json!("bad_command: drive needs consent"));
+    assert!(h.posted.borrow().is_empty());
+
+    // A dry-run session with drive_consent set by mistake: a line the brain
+    // marks drive is still refused (the session's mode decides).
+    let (client_end, brain_end) = mem_pair();
+    let (backends, h) = fakes::backends(None);
+    let mut cfg = ClientConfig::new("freefall-test/0.1");
+    cfg.drive_consent = true;
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    let mut c = Client::new(cfg, client_end, backends);
+    c.start(T).unwrap();
+    assert_eq!(brain.expect("session.create").get("drive_consent"), None);
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    let r = command(&mut brain, &mut c, json!([cmd("c1", "click 640 360")]));
+    assert!(
+        r[0]["error"].as_str().unwrap().starts_with("bad_command: mode drive"),
+        "{r:?}"
+    );
+    assert!(h.posted.borrow().is_empty());
+}
+
+#[test]
+fn full_screen_on_display_2_lists_it_first_and_maps_clicks_into_it() {
+    use freefall_client_core::backend::{Capture, Frame};
+    use freefall_client_core::privacy::{CapturePlan, WindowInfo};
+
+    struct TwoScreens(fakes::FakeCapture);
+
+    impl Capture for TwoScreens {
+        fn displays(&self) -> Vec<DisplayInfo> {
+            let screen = |id, origin| DisplayInfo {
+                id,
+                origin,
+                ..self.0.display.clone()
+            };
+            vec![screen(1, [0.0, 0.0]), screen(2, [-1280.0, -200.0])]
+        }
+        fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
+            let d = self.displays().into_iter().find(|d| d.id == display)?;
+            Some([d.origin[0], d.origin[1], d.width_pt, d.height_pt])
+        }
+        fn windows(&self) -> Vec<WindowInfo> {
+            Vec::new()
+        }
+        fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
+            self.0.grab(display, plan)
+        }
+    }
+
+    let (client_end, brain_end) = mem_pair();
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "test"}));
+    let (mut backends, h) = fakes::backends(None);
+    backends.capture = Box::new(TwoScreens(fakes::FakeCapture::default()));
+    let mut cfg = ClientConfig::new("freefall-windows/0.1");
+    cfg.mode = Mode::Drive;
+    cfg.drive_consent = true;
+    cfg.scope = CaptureScope::FullScreen { display: 2 };
+    let mut c = Client::new(cfg, client_end, backends);
+    c.start(T).unwrap();
+    let create: SessionCreate = serde_json::from_value(brain.expect("session.create")).unwrap();
+    assert_eq!(create.displays.iter().map(|d| d.id).collect::<Vec<_>>(), [2, 1]);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    assert_eq!(brain.expect("media.frame.meta")["display"], 2);
+    while !brain.idle() {}
+    let r = command(&mut brain, &mut c, json!([cmd("c1", "click 10 10")]));
+    assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+    let posted: Vec<String> = h.posted.borrow().iter().map(|(_, e)| e.to_string()).collect();
+    assert_eq!(
+        posted[0], "mouse_move -1269.5 -189.5",
+        "inside display 2, not display 1"
+    );
+}

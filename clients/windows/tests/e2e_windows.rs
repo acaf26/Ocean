@@ -190,7 +190,7 @@ fn private_background_session_types_and_presses_through_ui_automation() {
     std::fs::create_dir_all(script.parent().unwrap()).unwrap();
     std::fs::write(&script, "done \"nothing yet\"\n").unwrap();
     let (_brain, url) = brain(&script);
-    win::init().unwrap();
+    win::init(true).unwrap();
     let fx = fixture();
 
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -314,7 +314,7 @@ fn full_screen_capture_sends_the_primary_display() {
     }
     // Each step is logged first, so a crash in native code names its call.
     eprintln!("capture e2e: backends");
-    win::init().unwrap();
+    win::init(false).unwrap();
     let mut b = win::backends(None, false).unwrap();
     let bounds = b.capture.display_bounds(1).unwrap();
     eprintln!("capture e2e: display 1 is {bounds:?}, grabbing");
@@ -369,8 +369,11 @@ fn the_hooks_see_the_users_escape_twice_and_ignore_the_agents() {
     assert!(decisions.contains(&Decision::KillAll), "{decisions:?}");
 }
 
-/// Drive mode is not reachable from the binary yet (runner.rs refuses it);
-/// this drives the real input backend directly on the runner's desktop.
+/// Drive mode is reachable from the binary after the per-run consent
+/// (`--mode drive`, typed `drive` or `--drive-consent`); this drives the real
+/// input backend directly on the runner's desktop. It is the only real
+/// desktop Drive has run on: not a physical PC, a scaled display or a
+/// second monitor (clients/windows/README.md, Drive mode).
 #[test]
 fn drive_holds_are_tracked_released_and_kept_on_the_target() {
     if !enabled() {
@@ -378,7 +381,8 @@ fn drive_holds_are_tracked_released_and_kept_on_the_target() {
     }
     use freefall_client_core::plan::PlannedEvent;
     use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-    win::init().unwrap();
+    // As the binary does for Drive: per-monitor DPI awareness v2 or an error.
+    win::init(true).unwrap();
     let fx = fixture();
     let deadline = Instant::now() + Duration::from_secs(10);
     let target = loop {

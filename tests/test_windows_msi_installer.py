@@ -198,7 +198,7 @@ def test_freefall_brain_cmd_works_by_name_from_path():
         assert needle in CHECK, needle
 
 
-def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run():
+def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run_by_default():
     assert START.isascii()
     lines = [ln.strip() for ln in START.splitlines() if not ln.strip().lower().startswith(("rem", "echo"))]
     body = "\n".join(lines)
@@ -213,14 +213,46 @@ def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run():
     assert '"%CLIENT%" --fake >nul 2>&1 && goto ready' in body
     probes = re.findall(r'"%CLIENT%"[^\n]*>nul', body)
     assert len(probes) == 2 and all("--fake" in p for p in probes), probes
-    # Says plainly, before anything, that the Windows preview does not act yet.
-    notice = START.index("It does not click or type yet.")
-    assert notice < START.index('"%CLIENT%"') and "plans each task and shows what it would do" in START
+    # Says plainly, before anything, that tasks run in dry-run unless another
+    # mode is picked, and that Drive is experimental.
+    notice = START.index("Drive mode is experimental.")
+    assert notice < START.index('"%CLIENT%"') and "plans each task and shows what it would do (dry-run)" in START
+    assert "It does not click or type yet." not in START
     assert 'start "Freefall brain" /min "%HERE%freefall-brain.cmd" --only-named-hosted' in body
     # A typed task stays text: delayed expansion, quotes dropped, one argument.
     assert "setlocal EnableDelayedExpansion" in body and 'set "TASK=!TASK:"=!"' in body
     assert '"!CLIENT!" --text "!TASK!"' in body
-    assert "--mode" not in body, "the Start menu entry runs in the client's default mode, dry-run"
+    # Dry-run is the default and its line names no mode (the client's default).
+    assert 'set "MODE=dry-run"' in body
+    runs = [ln for ln in lines if ln.startswith('"!CLIENT!"')]
+    assert runs == [
+        '"!CLIENT!" --text "!TASK!"',
+        '"!CLIENT!" --mode background --private "!APP!" --seconds 300 --text "!TASK!"',
+        '"!CLIENT!" --mode drive --drive-consent --seconds 300 --text "!TASK!"',
+    ], runs
+    # --drive-consent only on the drive line, and only after the typed word in
+    # this window, with the brain this launcher started (its token).
+    assert [ln for ln in lines if "--drive-consent" in ln] == [runs[2]]
+    assert 'if /i "!YES!"=="drive" set "OK=1"' in body
+    assert body.index("if not defined FREEFALL_OWNER_TOKEN goto drive_not_ours") < body.index(
+        'set /p "YES=Type drive and press Enter'
+    )
+    assert 'set "MODE=drive"' in body and body.index('if not "%OK%"=="1" goto keep_dry_run') < body.index(
+        'set "MODE=drive"'
+    )
+    # Typing mode opens the picker; an empty or unknown answer keeps dry-run.
+    assert 'if /i "!TASK!"=="mode" goto mode_typed' in body
+    assert "goto keep_dry_run" in body and 'set "N=1"' in body
+    # Nothing the picker decides is written to a file: Drive's yes is never saved.
+    assert not re.search(r">\s*\"?%?[A-Za-z_]*(MODE|YES|OK|APP)", body), "no mode or consent on disk"
+    # timeout and ping by full path: System32 need not be on PATH.
+    assert 'set "SYS=%SystemRoot%\\System32"' in body
+    assert re.findall(r"[^\s(]*timeout(?:\.exe)?\S* /t", body) == ['"%SYS%\\timeout.exe" /t'], body
+    assert '"%SYS%\\ping.exe" -n 2 127.0.0.1' in body
+    for word in ("timeout", "ping"):
+        for ln in lines:
+            if re.search(rf"\b{word}\b", ln) and not ln.startswith("if exist"):
+                raise AssertionError(f"{word} without %SYS%: {ln}")
 
 
 _FAKE_CLIENT = r"""@echo off

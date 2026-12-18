@@ -8,6 +8,10 @@
 //!
 //! `--fake` runs send the fixture frame, never this computer's screen, and do
 //! not ask.
+//!
+//! Drive mode (the real mouse and keyboard, Windows only) has its own
+//! question, [`drive`]: asked on every run, answered by typing `drive` or
+//! with `--drive-consent`, and never saved.
 
 use std::collections::BTreeSet;
 use std::io::{BufRead, IsTerminal, Write};
@@ -135,6 +139,49 @@ impl Gate {
         output_sharing(&self.sharing, output);
         Ok(())
     }
+}
+
+/// The line that ends the Drive question: only the typed word counts.
+pub const DRIVE_PROMPT: &str = "Type drive and press Enter to allow it for this run (anything else stops): ";
+
+/// Drive refused: no typed `drive` and no `--drive-consent`.
+pub const DRIVE_REFUSED: &str = "nothing done: Drive needs you to type drive (or pass --drive-consent)";
+
+/// Consent to Drive mode (the real mouse and keyboard) for this run only.
+/// Never written anywhere: the next run asks again. `--yes` has no part in
+/// it, and nothing the brain sends reaches it.
+///
+/// Granted when `flag` (`--drive-consent`, as the macOS headless client) or
+/// when the answer to `notice` plus [`DRIVE_PROMPT`], trimmed and in any
+/// case, is exactly `drive`. Enter alone, `y`, `yes` or no one to answer
+/// (no terminal) refuse. `output` gets the notice (with the flag: the notice
+/// is still shown) and the line that says which way it went.
+pub fn drive(
+    flag: bool,
+    notice: &str,
+    ask: &mut dyn FnMut(&str) -> Option<String>,
+    output: &mut dyn FnMut(String),
+) -> Result<(), String> {
+    if flag {
+        output(notice.to_string());
+        output("drive consent: given with --drive-consent".into());
+        return Ok(());
+    }
+    let answer = ask(&format!("{notice}\n{DRIVE_PROMPT}"));
+    match answer {
+        Some(a) if a.trim().eq_ignore_ascii_case("drive") => {
+            output("drive consent: typed for this run".into());
+            Ok(())
+        }
+        Some(_) => Err(DRIVE_REFUSED.into()),
+        None => Err(format!("{DRIVE_REFUSED}; no one could answer (no terminal)")),
+    }
+}
+
+/// [`drive`] in a terminal: the question on stderr, the answer from stdin,
+/// and the notice and outcome on stderr.
+pub fn drive_terminal(flag: bool, notice: &str) -> Result<(), String> {
+    drive(flag, notice, &mut ask_terminal, &mut |line| eprintln!("{line}"))
 }
 
 fn output_sharing(sharing: &Option<String>, output: &mut dyn FnMut(String)) {
@@ -308,6 +355,43 @@ mod tests {
         g.check(&names(&["OpenAI"]), &mut |_| {}).unwrap();
         assert!(asked.borrow().is_empty(), "the new yes replaced it");
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn drive_needs_the_typed_word_or_the_flag_and_writes_no_file() {
+        // drive() takes no path and no Gate: it has nowhere to keep a yes.
+        let run = |flag: bool, answer: Option<&str>| {
+            let asked = RefCell::new(Vec::new());
+            let mut out = Vec::new();
+            let mut ask = |q: &str| {
+                asked.borrow_mut().push(q.to_string());
+                answer.map(String::from)
+            };
+            let r = drive(flag, "NOTICE", &mut ask, &mut |l| out.push(l));
+            (r, asked.into_inner(), out)
+        };
+        for yes in ["drive", "drive\n", "DRIVE ", " Drive\r\n"] {
+            let (r, asked, out) = run(false, Some(yes));
+            assert_eq!(r, Ok(()), "{yes:?}");
+            assert_eq!(asked.len(), 1);
+            assert!(
+                asked[0].starts_with("NOTICE\n") && asked[0].ends_with(DRIVE_PROMPT),
+                "{asked:?}"
+            );
+            assert_eq!(out, ["drive consent: typed for this run"]);
+        }
+        for no in ["", "\n", "y", "yes\n", "Y", "drive it", "drivee", "n"] {
+            let (r, _, out) = run(false, Some(no));
+            assert_eq!(r, Err(DRIVE_REFUSED.to_string()), "{no:?}");
+            assert!(out.is_empty(), "{out:?}");
+        }
+        let (r, _, _) = run(false, None);
+        assert!(r.unwrap_err().starts_with(DRIVE_REFUSED), "no terminal refuses");
+        // The flag: no question, the notice still shown.
+        let (r, asked, out) = run(true, None);
+        assert_eq!(r, Ok(()));
+        assert!(asked.is_empty());
+        assert_eq!(out, ["NOTICE", "drive consent: given with --drive-consent"]);
     }
 
     #[test]

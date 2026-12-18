@@ -215,12 +215,12 @@ impl<T: Transport> Client<T> {
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
         }
-        // The brain uses the first display until the frame metadata arrives.
+        // The brain uses the first display until the frame metadata arrives:
+        // the one this session captures goes first (Private mode's, or
+        // --display N for full screen). Display 1 is already first.
         let mut displays = self.b.capture.displays();
-        if self.cfg.platform.as_deref() == Some("windows")
-            && let CaptureScope::Private { display, .. } = self.cfg.scope
-            && let Some(index) = displays.iter().position(|d| d.id == display)
-        {
+        let display = self.cfg.scope.display();
+        if let Some(index) = displays.iter().position(|d| d.id == display) {
             displays[..=index].rotate_right(1);
         }
         let mut create = SessionCreate {

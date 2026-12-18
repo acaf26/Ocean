@@ -33,8 +33,10 @@ cargo run --manifest-path clients/Cargo.toml -p freefall-linux -- --fake --text 
 
 Modes: dry-run (the default), background (needs `--private`: it acts only on
 the bound app), guide (explain, point and draw; the client refuses every
-acting command itself) and drive (needs the app's consent flow, so the
-headless binaries refuse it).
+acting command itself) and drive (the real mouse and keyboard). Drive is
+Windows only and experimental: `freefall-windows` asks you to type `drive` on
+every run, or takes `--drive-consent`, and never saves the answer
+(`windows/README.md`, Drive mode). The Linux client refuses it.
 
 ## Linux client
 
