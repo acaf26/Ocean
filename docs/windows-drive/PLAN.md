@@ -15,7 +15,7 @@ Design: [DESIGN.md](DESIGN.md). Branch: `windows-drive` in partham20/freefall (p
 - [x] 9. PR into `main` of partham20/freefall (not upstream). No merge, no release.
 
 ## How to test on Windows (once built)
-1. Build: `pwsh clients/windows/packaging/build-msi.ps1 -HostPython python`, install the MSI.
+1. Get the MSI: open the latest CI run on main (Actions tab), download the artifact "Freefall-windows-x64-msi", unzip, install. Or build it: `pwsh clients/windows/packaging/build-msi.ps1 -HostPython python`.
 2. Or from source, without the MSI: `cargo build --release --manifest-path clients/Cargo.toml -p freefall-windows`. Drive refuses a brain this launch did not start, and a source build has no bundled brain to start, so give the brain and the client the same owner token. In one PowerShell window, with the brain installed (`pip install -e .`):
    `$env:FREEFALL_OWNER_TOKEN = python -c "import secrets; print(secrets.token_hex(32))"`
    `$env:FREEFALL_OWNER_BRAIN = "ws://127.0.0.1:8765/v1/session"`

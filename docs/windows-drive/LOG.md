@@ -16,3 +16,6 @@ Times IST.
 - 12:30 PR #4 opened in partham20/freefall (windows-drive into main). Not merged; testing on a real Windows PC is next and is the user's.
 
 - 2026-12-18 12:18 IST: re-run after repo went public. dependency-review fails: Forbidden (Dependency graph off on this copy), not this diff. Commented on PR 4; needs owner to turn on Dependency graph. Other checks running.
+
+- 2026-12-18 13:12 IST: All checks on PR 4 green except dependency-review (Dependency graph off; owner's switch). Partha said "do everything and merge"; squash-merged PR 4 into main as cea386c.
+- 2026-12-18 13:12 IST: Next step he asked for: a fully working build. No MSI download existed (CI built and threw it away; release.yml only runs on v* tags and makes a draft release). Decision: CI's msi job now uploads the tested MSI as an artifact (14 days), so he can install it without building. Did not tag a release (stays a maintainer's call). Launcher already makes the owner token itself when it starts the brain, so drive from the Start menu needs no manual token.
