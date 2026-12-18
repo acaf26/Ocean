@@ -91,9 +91,33 @@ terminal running `freefall-windows`. The client says so before the first frame.
 - Drive and Background need per-monitor DPI awareness v2; if Windows forces
   another (a compatibility setting on the exe), the run stops with what to
   change instead of clicking in the wrong place.
-- Steps that need a confirmation are denied (the headless client has no
-  dialog): a step the brain's safety check holds for your yes, such as
-  sending or deleting, does not run.
+- Steps that need a confirmation (a step the brain's safety check holds for
+  your yes, such as sending or deleting) ask you in a topmost Yes/No box
+  titled "Freefall: allow this step?", in Drive and Background runs with a
+  terminal on stdin and without `--yes`. No is the default button, so a stray
+  Enter or Space denies; one Esc does nothing; no answer in 55 seconds is No;
+  Esc twice closes the box and stops everything. Clicking or typing to
+  answer is not a takeover. After Yes, the window that was in front before
+  the box must come back to the front, or the answer becomes No (an approved
+  `type` never lands somewhere else). Without a terminal on stdin (a pipe, a
+  file), with `--yes`, with `--fake`, and in dry-run and guide, these steps
+  are denied as before. Answers are never remembered.
+- Freefall never types into or clicks on its own terminal. It is decided once
+  at launch which windows are its own: the console window (and its owner),
+  every window of the processes above `freefall-windows` up to (not
+  including) Explorer, such as Windows Terminal, VS Code or conhost, and a
+  terminal window (Windows Terminal or conhost) that was in front when it
+  started. When a Drive run starts its first frame, that terminal is
+  minimized if it is in front (Windows activates the window behind it, and
+  the terminal is not in the frames), and it is restored when the run ends.
+  A Drive batch with keys or text while the terminal is in front, or that
+  moves, presses or scrolls on it, is refused before anything is sent with
+  `own_terminal`; the brain then gets another turn to click the right app
+  (at most twice in a row). When the run ends, whatever is waiting in the
+  console's input is dropped, so nothing the agent typed can become the
+  next command. Limit: Freefall cannot drive the terminal application that
+  hosts it (any window of that process), and an elevated terminal cannot be
+  minimized from a normal process.
 
 Status: tested with fakes on any OS and on the `windows-latest` CI runner's
 desktop (`tests/e2e_windows.rs`: holds, release, on-target), not yet on a
@@ -199,7 +223,15 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
 
 - **Keys and hosted services.** The brain the client or the Start menu entry
   starts keeps the keys set in the shell (that is where the planner's key
-  lives on Windows), but runs with `serve --only-named-hosted`: the safety
+  lives on Windows). A key variable the brain's process lacks is read from
+  your user environment variables (`HKCU\Environment`, where `setx` and the
+  Settings dialog put it), so a key set after you logged in works from the
+  Start menu without signing out; a variable set in the process wins, only
+  the key variables the brain's config names are read (never base URLs or
+  model choices), the value is never printed (the note says "uses
+  OPENROUTER_API_KEY, from your Windows user environment variables"), and
+  `FREEFALL_NO_USER_ENV_KEYS=1` turns this off. The brain runs with
+  `serve --only-named-hosted`: the safety
   check and speech-to-text use a hosted model only when you named one
   (`decider` / `stt` in the brain's config file, `FREEFALL_DECIDER` /
   `FREEFALL_STT`, or `--decider` / `--stt` to `freefall-brain.cmd`).

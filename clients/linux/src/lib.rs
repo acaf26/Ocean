@@ -159,6 +159,9 @@ pub fn run_real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
         owner_token: None,
         // Linux refuses Drive at the parser.
         drive_consent: false,
+        // No way to ask here: every step that needs a confirmation is denied.
+        confirmer: None,
+        before_capture: Box::new(|| {}),
     };
     runner::run_with_output(CLIENT_NAME, a, real.backends, hooks, output)
 }

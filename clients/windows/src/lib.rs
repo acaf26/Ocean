@@ -24,9 +24,11 @@
 
 pub mod background;
 pub mod brain;
+pub mod confirm;
 pub mod frame;
 pub mod hooks;
 pub mod keys;
+pub mod ownterm;
 pub mod uia;
 pub mod winlist;
 
@@ -60,13 +62,26 @@ pub fn disclosure(a: &Args) -> String {
     )
 }
 
+/// Does this run ask the user about steps that need a confirmation (a
+/// Yes/No box)? Only a real run in Drive or Background, with a terminal on
+/// stdin and without `--yes`; every other run denies them, as before.
+pub fn asks(a: &Args, stdin_is_terminal: bool) -> bool {
+    !a.fake && !a.yes && stdin_is_terminal && matches!(a.mode, Mode::Drive | Mode::Background)
+}
+
 /// Shown before a Drive run, on every run: what Drive does, how to stop it,
 /// and what is not yet known. With `--drive-consent` it is still shown; the
-/// typed question ([`consent::DRIVE_PROMPT`]) follows it otherwise.
-pub fn drive_notice(a: &Args) -> String {
+/// typed question ([`consent::DRIVE_PROMPT`]) follows it otherwise. `asks`:
+/// steps that need a confirmation are asked in a box ([`asks`]), else denied.
+pub fn drive_notice(a: &Args, asks: bool) -> String {
     let place = match &a.private {
         Some(name) => format!("only on {name}'s windows"),
         None => format!("on display {}", a.display.unwrap_or(1)),
+    };
+    let confirmations = if asks {
+        "Steps that need a confirmation ask you in a Yes/No box; no answer in 55 seconds means No."
+    } else {
+        "Steps that need a confirmation are denied."
     };
     format!(
         "Drive mode is experimental on Windows: tested with fakes and on a CI desktop, not yet on a physical PC.\n\
@@ -74,7 +89,8 @@ pub fn drive_notice(a: &Args) -> String {
          Esc twice stops everything. Moving the mouse or pressing a key interrupts the current step.\n\
          Esc twice may not reach Freefall while a window running as administrator has focus (Freefall cannot\n\
          act in such a window either): click a normal window first, or close this terminal.\n\
-         Do not hold Shift, Ctrl, Alt or Win while it works. Steps that need a confirmation are denied.\n\
+         Do not hold Shift, Ctrl, Alt or Win while it works. {confirmations}\n\
+         This terminal is minimized while Freefall works and comes back when it ends; Freefall never types into it.\n\
          This is asked on every run and not remembered."
     )
 }
@@ -88,6 +104,13 @@ pub const DRIVE_NEEDS_OWN_BRAIN: &str = "nothing done: Drive needs the brain Fre
 /// The binary: `--fake` runs the fake backends on any OS; otherwise the real
 /// Windows backends (Windows only).
 pub fn main() -> i32 {
+    // The window in front right now, before any question or brain start:
+    // a terminal there is ours (rule C in `ownterm`), so Drive never types
+    // into it.
+    #[cfg(windows)]
+    let launch_front = win::ownterm::front();
+    #[cfg(not(windows))]
+    let launch_front = 0;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let a = match runner::parse_args_for(&args, Caps { drive: true }) {
         Ok(a) => a,
@@ -100,7 +123,8 @@ pub fn main() -> i32 {
     // before any backend or hook. Asked every run, never saved; --yes and
     // the brain have no part in it.
     let drive_consent = a.mode == Mode::Drive;
-    if drive_consent && let Err(e) = consent::drive_terminal(a.drive_consent, &drive_notice(&a)) {
+    let notice = || drive_notice(&a, asks(&a, std::io::IsTerminal::is_terminal(&std::io::stdin())));
+    if drive_consent && let Err(e) = consent::drive_terminal(a.drive_consent, &notice()) {
         return runner::exit_code(Err(e));
     }
     let print = |line: String| println!("{line}");
@@ -115,15 +139,15 @@ pub fn main() -> i32 {
         };
         runner::run_with_output(CLIENT_NAME, &a, backends, hooks, print).map_err(explain)
     } else {
-        run_real(&a, drive_consent, print)
+        run_real(&a, drive_consent, launch_front, print)
     };
     runner::exit_code(result)
 }
 
 /// A real run, with the bundled brain started first when none listens
 /// (public #1213), before anything is shared. `drive_consent`: this run's
-/// drive gate said yes.
-fn run_real(a: &Args, drive_consent: bool, print: impl FnMut(String)) -> Result<(), String> {
+/// drive gate said yes. `launch_front`: the window in front when `main` began.
+fn run_real(a: &Args, drive_consent: bool, launch_front: isize, print: impl FnMut(String)) -> Result<(), String> {
     let exe = std::env::current_exe().unwrap_or_default();
     let ensured = brain::ensure(&a.brain, &exe, brain::START_WAIT)?;
     let mut started = ensured.started;
@@ -156,7 +180,7 @@ fn run_real(a: &Args, drive_consent: bool, print: impl FnMut(String)) -> Result<
         };
         runner::run_with_output(CLIENT_NAME, a, backends, hooks, print)
     } else {
-        real(a, owner_token, drive_consent, print)
+        real(a, owner_token, drive_consent, launch_front, print)
     };
     match &mut started {
         // The brain this run started: if it died, its own output says why.
@@ -179,12 +203,44 @@ pub fn explain(error: String) -> String {
 }
 
 #[cfg(windows)]
-fn real(a: &Args, owner_token: Option<String>, drive_consent: bool, output: impl FnMut(String)) -> Result<(), String> {
+fn real(
+    a: &Args,
+    owner_token: Option<String>,
+    drive_consent: bool,
+    launch_front: isize,
+    output: impl FnMut(String),
+) -> Result<(), String> {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
     // Acting modes need true per-monitor DPI awareness (physical pixels).
     win::init(matches!(a.mode, Mode::Drive | Mode::Background))?;
     let target = a.private.as_deref().map(win::find_target).transpose()?;
-    let backends = win::backends(target, a.mode == Mode::Background)?;
+    // Drive never reaches Freefall's own terminal (decided once, here).
+    let own = if a.mode == Mode::Drive {
+        win::ownterm::detect(launch_front)
+    } else {
+        ownterm::Own::none()
+    };
+    let backends = win::backends(target, a.mode == Mode::Background, own.clone())?;
     let monitor = win::monitor::Monitor::start()?;
+    // Steps that need a confirmation: a Yes/No box when someone is there to
+    // answer it (a terminal on stdin, no --yes), else denied as before.
+    let confirmer: Option<Box<dyn freefall_client_core::safety::Confirmer>> =
+        if asks(a, std::io::IsTerminal::is_terminal(&std::io::stdin())) {
+            Some(Box::new(win::confirm::WinConfirmer::new()))
+        } else {
+            None
+        };
+    // Drive: after the last terminal question and before the first frame,
+    // the terminal gets out of the way; it comes back when this returns.
+    let minimized: Rc<RefCell<Option<win::ownterm::Minimized>>> = Rc::default();
+    let before_capture: Box<dyn FnMut()> = if a.mode == Mode::Drive {
+        let cell = minimized.clone();
+        Box::new(move || *cell.borrow_mut() = Some(win::ownterm::minimize_if_front(&own)))
+    } else {
+        Box::new(|| {})
+    };
     let hooks = RunHooks {
         // Unused without --private (full screen binds nothing).
         target: target.unwrap_or(FAKE_TARGET),
@@ -194,18 +250,31 @@ fn real(a: &Args, owner_token: Option<String>, drive_consent: bool, output: impl
         consent: Some(Gate::terminal(a.yes).sharing(disclosure(a))),
         owner_token,
         drive_consent,
+        confirmer,
+        before_capture,
     };
-    runner::run_with_output(CLIENT_NAME, a, backends, hooks, output)
+    let result = runner::run_with_output(CLIENT_NAME, a, backends, hooks, output);
+    // The session is gone (nothing held): restore the terminal, drop its input.
+    drop(minimized.borrow_mut().take());
+    result
 }
 
 #[cfg(not(windows))]
-fn real(a: &Args, owner_token: Option<String>, drive_consent: bool, _: impl FnMut(String)) -> Result<(), String> {
+fn real(
+    a: &Args,
+    owner_token: Option<String>,
+    drive_consent: bool,
+    _launch_front: isize,
+    _: impl FnMut(String),
+) -> Result<(), String> {
     let _ = RunHooks {
         target: FAKE_TARGET,
         user_events: Box::new(Vec::new),
         consent: Some(Gate::terminal(a.yes)),
         owner_token,
         drive_consent,
+        confirmer: None,
+        before_capture: Box::new(|| {}),
     };
     Err("the real Windows backends run on Windows only; use --fake here".into())
 }
@@ -248,7 +317,7 @@ mod tests {
 
     #[test]
     fn the_drive_notice_says_where_it_acts_how_to_stop_and_what_is_untested() {
-        let full = drive_notice(&drive_args(&[]));
+        let full = drive_notice(&drive_args(&[]), false);
         assert!(full.contains("real keyboard on display 1."), "{full}");
         assert!(full.starts_with("Drive mode is experimental on Windows"), "{full}");
         assert!(full.contains("not yet on a physical PC"), "{full}");
@@ -256,13 +325,43 @@ mod tests {
         assert!(full.contains("running as administrator"), "{full}");
         assert!(full.contains("confirmation are denied"), "{full}");
         assert!(full.contains("asked on every run and not remembered"), "{full}");
+        assert!(
+            full.contains("This terminal is minimized while Freefall works"),
+            "{full}"
+        );
+        assert!(full.contains("Freefall never types into it"), "{full}");
         assert!(full.is_ascii());
-        let second = drive_notice(&drive_args(&["--display", "2"]));
+        // Someone at the terminal: steps are asked in a box, never denied silently.
+        let asked = drive_notice(&drive_args(&[]), true);
+        assert!(asked.contains("ask you in a Yes/No box"), "{asked}");
+        assert!(asked.contains("no answer in 55 seconds means No"), "{asked}");
+        assert!(!asked.contains("are denied"), "{asked}");
+        assert!(asked.is_ascii());
+        let second = drive_notice(&drive_args(&["--display", "2"]), false);
         assert!(second.contains("real keyboard on display 2."), "{second}");
-        let private = drive_notice(&drive_args(&["--private", "notepad"]));
+        let private = drive_notice(&drive_args(&["--private", "notepad"]), false);
         assert!(private.contains("only on notepad's windows."), "{private}");
         // The notice is not the question: the prompt is added only when asked.
         assert!(!full.contains(consent::DRIVE_PROMPT.trim()));
+    }
+
+    #[test]
+    fn only_a_real_acting_run_with_someone_at_the_terminal_asks() {
+        let drive = drive_args(&[]);
+        assert!(asks(&drive, true));
+        assert!(!asks(&drive, false), "stdin from a file or a pipe: denied");
+        assert!(
+            !asks(&drive_args(&["--yes"]), true),
+            "--yes answers recipients only, never a step"
+        );
+        assert!(!asks(&drive_args(&["--fake"]), true), "a fake run never asks");
+        let background =
+            runner::parse_args(&["--mode", "background", "--private", "notepad"].map(String::from)).unwrap();
+        assert!(asks(&background, true), "Background gets the same box");
+        for mode in ["dry-run", "guide"] {
+            let a = runner::parse_args(&["--mode", mode].map(String::from)).unwrap();
+            assert!(!asks(&a, true), "{mode} posts nothing, so nothing to confirm");
+        }
     }
 
     #[test]
@@ -286,7 +385,7 @@ mod tests {
     fn real_backends_say_where_they_run() {
         #[cfg(not(windows))]
         assert!(
-            real(&runner::parse_args(&[]).unwrap(), None, false, |_| {})
+            real(&runner::parse_args(&[]).unwrap(), None, false, 0, |_| {})
                 .unwrap_err()
                 .contains("Windows only")
         );

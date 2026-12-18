@@ -1696,8 +1696,19 @@ def _notes_json(args, cfg, store) -> int:
     return 0 if out["ok"] else 1
 
 
-def serve_notes(cfg: Config) -> list[str]:
-    """Adjust cfg for an unattended brain and say what changed, in plain words."""
+def _fill_user_env_keys(cfg: Config, read=None) -> list[str]:
+    """On Windows, fill each key variable the config names that this process
+    lacks from the user's environment (HKCU\\Environment, winenv.py): a key
+    set after login otherwise never reaches the Start menu's brain. Returns
+    the names filled; never a value."""
+    from .winenv import fill_keys, key_names
+
+    return fill_keys(key_names(cfg.key_envs), read=read)
+
+
+def serve_notes(cfg: Config, from_user_env: list[str] | tuple[str, ...] = ()) -> list[str]:
+    """Adjust cfg for an unattended brain and say what changed, in plain words.
+    `from_user_env`: key variables filled from the Windows user environment."""
     notes = list(cfg.kept_local)  # public #1220, applied by load_config
     if not _vendor_has_key(cfg, cfg.decider):
         notes.append(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
@@ -1732,8 +1743,7 @@ def serve_notes(cfg: Config) -> list[str]:
         elif sys.platform == "win32":
             notes.append(
                 f"model {cfg.provider} needs {env}, which is not set. Tasks will fail until you add "
-                f"{env} to your user environment variables and restart both the brain and Freefall, "
-                "or pick another model."
+                f"{env} to your user environment variables and restart Freefall, or pick another model."
             )
         else:
             note = (
@@ -1746,7 +1756,12 @@ def serve_notes(cfg: Config) -> list[str]:
     elif key_vendor is not None:
         src = cfg.api_key_source(key_vendor)
         supplied = set(filter(None, (from_app or "").split(",")))
-        where = "from Freefall.app (Keychain)" if src in supplied else "from this environment"
+        if src in supplied:
+            where = "from Freefall.app (Keychain)"
+        elif src in from_user_env:
+            where = "from your Windows user environment variables"
+        else:
+            where = "from this environment"
         notes.append(f"model {cfg.provider} uses {src}, {where}")
     from .audio.stt import LOCAL_VENDOR, LocalURLError, language_name, loopback_url
 
@@ -1807,6 +1822,8 @@ def cmd_serve(args):
     from .server import serve
 
     cfg = _config_from_args(args)
+    # Windows: keys set at User scope after login (setx) reach this brain too.
+    from_user_env = _fill_user_env_keys(cfg)
     if getattr(args, "runs_dir", None):
         cfg.log_sessions = True
     if getattr(args, "only_named_hosted", False):
@@ -1816,7 +1833,7 @@ def cmd_serve(args):
     print(interpreter_line(), flush=True)
     if cfg.provider_note:
         print(f"note: {cfg.provider_note}", flush=True)
-    for note in serve_notes(cfg):
+    for note in serve_notes(cfg, from_user_env):
         print(f"note: {note}", flush=True)
     if os.environ.get("FREEFALL_EXIT_WITH_APP") == "1":
         exit_with_app()

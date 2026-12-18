@@ -234,6 +234,13 @@ def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run_by_default
     # this window, with the brain this launcher started (its token).
     assert [ln for ln in lines if "--drive-consent" in ln] == [runs[2]]
     assert 'if /i "!YES!"=="drive" set "OK=1"' in body
+    # The drive notice says how confirmations are asked (this window is a
+    # console, so the client asks in a Yes/No box) and that this window gets
+    # out of the way while Drive works.
+    drive_notice = START[START.index(":pick_drive") : START.index('set /p "YES=Type drive')]
+    assert "Steps that need a confirmation ask you in a Yes/No box; no answer in 55 seconds means No." in drive_notice
+    assert "confirmation are denied" not in drive_notice
+    assert "This window is minimized while Freefall works and comes back when it ends" in drive_notice
     assert body.index("if not defined FREEFALL_OWNER_TOKEN goto drive_not_ours") < body.index(
         'set /p "YES=Type drive and press Enter'
     )

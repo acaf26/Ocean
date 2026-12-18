@@ -26,6 +26,7 @@ use crate::fakes;
 use crate::owner;
 use crate::privacy::{CaptureScope, TargetBinding, private_display};
 use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, Mode};
+use crate::safety::Confirmer;
 use crate::session::{ANOTHER_FREEFALL, Client, ClientConfig, UserMonitor};
 use crate::transport::{Transport, WsTransport};
 
@@ -222,6 +223,14 @@ pub struct RunHooks {
     /// A Drive run without it fails before connecting; it is the only thing
     /// that sets `drive_consent` in `session.create`.
     pub drive_consent: bool,
+    /// Asks the user about a step that needs a confirmation (Windows: a
+    /// Yes/No box). None: every such step is denied, as a headless client
+    /// does. Only a binary that can really ask sets one.
+    pub confirmer: Option<Box<dyn Confirmer>>,
+    /// Runs once on a run with a request, after the recipients consent and
+    /// before the first frame (Windows Drive: the terminal gets out of the
+    /// way). Not on a connection check without `--text`.
+    pub before_capture: Box<dyn FnMut()>,
 }
 
 impl RunHooks {
@@ -234,6 +243,8 @@ impl RunHooks {
             consent: None,
             owner_token: None,
             drive_consent: false,
+            confirmer: None,
+            before_capture: Box::new(|| {}),
         }
     }
 }
@@ -311,6 +322,9 @@ pub fn run_with_output(
     let t = WsTransport::connect(&a.brain, Duration::from_secs(5))?;
     let mut c = Client::new(cfg, t, backends);
     c.set_user_monitor(hooks.user_events);
+    if let Some(confirmer) = hooks.confirmer {
+        c.set_confirmer(confirmer);
+    }
     let created = c.start(Duration::from_secs(5))?;
     output(format!("session {} with {}", created.session, created.brain));
     if verified {
@@ -334,6 +348,7 @@ pub fn run_with_output(
         recipients.extend(disclosure::brain_recipient(&a.brain));
         gate.check(&recipients, &mut output)?;
     }
+    (hooks.before_capture)();
     let sent = c.capture_once()?;
     for line in log_lines("capture", c.log.drain(..)) {
         output(line);
@@ -590,11 +605,19 @@ mod tests {
         kinds: Vec<String>,
         /// The data of each session.create.
         creates: Vec<serde_json::Value>,
+        /// The data of each confirm.reply.
+        replies: Vec<serde_json::Value>,
     }
 
     /// A WebSocket brain on a free loopback port that answers
     /// `session.created` with `created` and ends any task at once.
     fn stub_brain(created: serde_json::Value) -> (String, std::thread::JoinHandle<Received>) {
+        stub_brain_asking(created, false)
+    }
+
+    /// [`stub_brain`] that, with `ask`, answers the request with a
+    /// `confirm.request` and ends the task once the reply arrives.
+    fn stub_brain_asking(created: serde_json::Value, ask: bool) -> (String, std::thread::JoinHandle<Received>) {
         use crate::protocol::{encode, ev};
         use tungstenite::Message;
 
@@ -608,6 +631,7 @@ mod tests {
                 frames: 0,
                 kinds: Vec::new(),
                 creates: Vec::new(),
+                replies: Vec::new(),
             };
             while let Ok(msg) = ws.read() {
                 match msg {
@@ -618,8 +642,20 @@ mod tests {
                         if kind == ev::SESSION_CREATE {
                             got.creates.push(v["data"].clone());
                         }
+                        let done = || {
+                            let task = serde_json::json!({"task_id": 1, "state": "done", "title": "t"});
+                            Some(encode(ev::TASK_UPDATED, Some("s_1"), 1.0, 2, &task))
+                        };
                         let reply = match kind.as_str() {
                             ev::SESSION_CREATE => Some(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created)),
+                            ev::INPUT_TEXT_APPEND if ask => {
+                                let req = serde_json::json!({"confirm_id": "k1", "summary": "press return", "countdown_s": 60});
+                                Some(encode(ev::CONFIRM_REQUEST, Some("s_1"), 1.0, 2, &req))
+                            }
+                            ev::CONFIRM_REPLY => {
+                                got.replies.push(v["data"].clone());
+                                done()
+                            }
                             ev::INPUT_TEXT_APPEND => {
                                 let task = serde_json::json!({"task_id": 1, "state": "done", "title": "t"});
                                 Some(encode(ev::TASK_UPDATED, Some("s_1"), 1.0, 2, &task))
@@ -829,6 +865,85 @@ mod tests {
         check(&["stopped"], 2, Err("task stopped".into()), 1);
         check(&["active"], 1, Err(TASK_TIMEOUT.into()), 1);
         check(&["active", "done"], 2, Ok(()), 2);
+    }
+
+    #[test]
+    fn before_capture_runs_once_after_consent_and_before_the_first_frame() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        let (url, brain) = stub_brain(anthropic_brain());
+        let a = parse_args(&s(&["--brain", &url, "--text", "hi", "--seconds", "5"])).unwrap();
+        let path = consent_file("before-capture");
+        let order = Rc::new(RefCell::new(Vec::new()));
+        let asked = order.clone();
+        let gate = consent::Gate::new(
+            Some(path.clone()),
+            false,
+            Box::new(move |_: &str| {
+                asked.borrow_mut().push("consent".to_string());
+                Some("\n".into())
+            }),
+        );
+        let (backends, h) = fakes::backends(None);
+        let (seen, grabs) = (order.clone(), h.grabs.clone());
+        let hooks = RunHooks {
+            consent: Some(gate),
+            before_capture: Box::new(move || seen.borrow_mut().push(format!("before, {} frames", grabs.borrow()))),
+            ..RunHooks::fake()
+        };
+        run_with_output("test", &a, backends, hooks, |_| {}).unwrap();
+        assert!(brain.join().unwrap().frames >= 1);
+        assert_eq!(*order.borrow(), ["consent", "before, 0 frames"]);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+
+        // A connection check (no --text) never runs it.
+        let (url, brain) = stub_brain(anthropic_brain());
+        let a = parse_args(&s(&["--brain", &url])).unwrap();
+        let ran = Rc::new(RefCell::new(0));
+        let count = ran.clone();
+        let hooks = RunHooks {
+            before_capture: Box::new(move || *count.borrow_mut() += 1),
+            ..RunHooks::fake()
+        };
+        run_with_output("test", &a, fakes::backends(None).0, hooks, |_| {}).unwrap();
+        brain.join().unwrap();
+        assert_eq!(*ran.borrow(), 0);
+    }
+
+    #[test]
+    fn a_hooks_confirmer_asks_the_user_and_without_one_the_step_is_denied() {
+        // The user says No in the confirmer: the reply carries it.
+        let (url, brain) = stub_brain_asking(anthropic_brain(), true);
+        let a = parse_args(&s(&["--brain", &url, "--text", "hi", "--seconds", "5"])).unwrap();
+        let asker = fakes::FakeConfirmer::answering(&[Some(false)]);
+        let hooks = RunHooks {
+            confirmer: Some(Box::new(asker.clone())),
+            ..RunHooks::fake()
+        };
+        let mut out = Vec::new();
+        run_with_output("test", &a, fakes::backends(None).0, hooks, |l| out.push(l)).unwrap();
+        let got = brain.join().unwrap();
+        assert_eq!(
+            asker.asked.borrow()[0].0,
+            "press return",
+            "the session asked the hooks' confirmer"
+        );
+        assert_eq!(
+            got.replies,
+            [serde_json::json!({"confirm_id": "k1", "approved": false})]
+        );
+        assert!(
+            out.contains(&"log: confirm false: press return (no)".to_string()),
+            "{out:?}"
+        );
+
+        // No confirmer (every headless run): denied at once, as before.
+        let (url, brain) = stub_brain_asking(anthropic_brain(), true);
+        let a = Args { brain: url, ..a };
+        let mut out = Vec::new();
+        run_with_output("test", &a, fakes::backends(None).0, RunHooks::fake(), |l| out.push(l)).unwrap();
+        assert_eq!(brain.join().unwrap().replies[0]["approved"], false);
+        assert!(out.contains(&"log: confirm false: press return".to_string()), "{out:?}");
     }
 
     const DRIVE: Caps = Caps { drive: true };

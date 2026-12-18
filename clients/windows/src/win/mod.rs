@@ -3,9 +3,11 @@
 
 pub mod ax;
 pub mod capture;
+pub mod confirm;
 pub mod input;
 pub mod jpeg;
 pub mod monitor;
+pub mod ownterm;
 pub mod probe;
 
 use freefall_client_core::backend::Backends;
@@ -16,6 +18,7 @@ use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext,
 };
 
+use crate::ownterm::Own;
 use crate::winlist;
 
 /// Said when a run that acts did not get per-monitor DPI awareness v2.
@@ -66,12 +69,13 @@ pub fn find_target(name: &str) -> Result<TargetBinding, String> {
 }
 
 /// Capture, UI Automation, input and the process probe. `target` is the
-/// bound instance in Private mode; None for full screen.
-pub fn backends(target: Option<TargetBinding>, background: bool) -> Result<Backends, String> {
+/// bound instance in Private mode; None for full screen. `own`: what Drive
+/// input must never reach (Freefall's own terminal), `Own::none()` otherwise.
+pub fn backends(target: Option<TargetBinding>, background: bool, own: Own) -> Result<Backends, String> {
     Ok(Backends {
         capture: Box::new(capture::WinCapture::new(target)?),
         ax: Box::new(ax::WinAx::new(background)?),
-        input: Box::new(input::WinInput::default()),
+        input: Box::new(input::WinInput::new(own)),
         probe: Box::new(probe::WinProbe),
     })
 }

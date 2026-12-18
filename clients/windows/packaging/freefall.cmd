@@ -183,7 +183,9 @@ echo Freefall will move your real mouse and type with your real keyboard on your
 echo Esc twice stops everything. Moving the mouse or pressing a key interrupts the current step.
 echo Esc twice may not reach Freefall while a window running as administrator has focus:
 echo click a normal window first, or close this window.
-echo Do not hold Shift, Ctrl, Alt or Win while it works. Steps that need a confirmation are denied.
+echo Do not hold Shift, Ctrl, Alt or Win while it works.
+echo Steps that need a confirmation ask you in a Yes/No box; no answer in 55 seconds means No.
+echo This window is minimized while Freefall works and comes back when it ends; Freefall never types into it.
 echo This yes lasts until you change the mode or close this window. It is not saved.
 set "YES="
 set /p "YES=Type drive and press Enter to allow it (anything else keeps dry-run): "
