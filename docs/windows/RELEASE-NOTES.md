@@ -7,6 +7,7 @@ Install and test guide (Hebrew): `docs/windows/INSTALL.he.md` in this repository
 What this build adds to upstream Freefall 0.3.0:
 
 - **Drive mode** (the real mouse and keyboard, after typed consent on every run), the Yes/No box for steps that need a confirmation, and keys read from the Windows user environment, from partham20's fork.
+- **Local models to download.** Type `download` in the Ocean window: current local models that take images (Gemma 4, Qwen 3.5, Ministral 3 and others), with download size and rough memory need, downloaded through Ollama without a terminal.
 - **API key settings.** Type `keys` in the Ocean window and paste each provider's key (OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek). Keys are kept in Windows Credential Manager, not in a file; environment variables still work as a fallback.
 - **A model picker.** Type `model` in the Ocean window: it lists the hosted models whose key is set and the models pulled in Ollama on this computer (for example `gemma4:e4b`), and says who gets the screen for each. The next task uses the new model.
 - **The conversation follows the model.** The brain keeps the last tasks of the window (request and result, in memory, 30 minutes) and gives them to whichever model plans the next task.

@@ -263,6 +263,10 @@ def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run_by_default
     # keys are pasted there and kept in Credential Manager, so no setx and
     # no restart.
     assert 'if /i "!TASK!"=="keys" goto keys_typed' in body
+    # Typing download opens the list of local models to download through
+    # Ollama (`freefall model get`): no PowerShell.
+    assert 'if /i "!TASK!"=="download" goto get_typed' in body
+    assert '"%PYTHON%" -I -B -m freefall.cli model get' in body
     assert 'if /i "!TASK!"=="settings" goto keys_typed' in body
     assert '"%PYTHON%" -I -B -m freefall.cli keys' in body
     # Typing mode opens the picker; an empty or unknown answer keeps dry-run.

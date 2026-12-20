@@ -1421,6 +1421,8 @@ def cmd_model(args, ask=input) -> int:
         model_pick.clear(base)
         print(f"Model pick removed. Ocean uses {base.provider}.")
         return 0
+    if action == "get":
+        return _model_get(args, base, cfg, launch, ask)
     rows: list = []
     if action in ("list", "pick") or (args.spec or "").strip().isdigit():
         rows, notes = model_pick.choices(cfg)
@@ -1436,9 +1438,15 @@ def cmd_model(args, ask=input) -> int:
         answer = args.spec
     else:
         try:
-            answer = ask("Pick a number, or type service:model (Enter keeps the current model): ")
+            answer = ask(
+                "Pick a number, type service:model, or type get to download a local model "
+                "(Enter keeps the current model): "
+            )
         except (EOFError, KeyboardInterrupt):
             answer = ""
+        if answer.strip().lower() in ("get", "download"):
+            print()
+            return _model_get(args, base, cfg, launch, ask)
     try:
         spec = model_pick.resolve(answer, rows)
         if spec is None:
@@ -1467,6 +1475,104 @@ def cmd_model(args, ask=input) -> int:
     else:
         where = f"Your screen goes to {row.where if row is not None else 'that service'}."
     print(f"Model: {spec}. {where}")
+    print("The next task uses it. Earlier tasks in this Ocean window stay as context for the new model.")
+    return 0
+
+
+def _model_get(args, base: Config, cfg: Config, launch: str, ask) -> int:
+    """The download screen: current local models that take images, what each
+    needs, and the download through Ollama (local_models.py)."""
+    from . import local_models, model_pick
+
+    typed = (getattr(args, "spec", None) or "").strip() if getattr(args, "action", None) == "get" else ""
+    found = model_pick.ollama_models(cfg)
+    pulled = None if found is None else {name for name, _ in found}
+    total = local_models.total_memory_gb()
+    table = local_models.rows(pulled, total)
+    for line in local_models.menu(table, total):
+        print(line)
+    if pulled is None:
+        print("Ollama is not running on this computer. Install it from ollama.com (one installer), then come back.")
+    answer = typed
+    if not answer:
+        try:
+            answer = ask("Number to download, or any Ollama model name (Enter goes back): ").strip()
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+    if not answer:
+        return 0
+    row = None
+    if answer.isdigit():
+        n = int(answer)
+        if not 1 <= n <= len(table):
+            print(f"error: pick a number from 1 to {len(table)}", file=sys.stderr)
+            return 1
+        row = table[n - 1]
+        tag = row.entry.tag
+    else:
+        tag = answer.removeprefix("ollama:").strip()
+        row = next((r for r in table if r.entry.tag == tag), None)
+        if not tag or not all(ch.isalnum() or ch in "._-:/" for ch in tag):
+            print("error: that is not an Ollama model name, for example gemma4:e4b", file=sys.stderr)
+            return 1
+    if row is not None and row.state == "gone":
+        print(f"error: Ollama no longer offers {tag}. Pick another model.", file=sys.stderr)
+        return 1
+    if pulled is None:
+        return 1
+    if tag not in pulled:
+        if not typed:
+            size = f", {row.download_gb:.1f} GB" if row is not None else ""
+            warn = (
+                " It is too big for this computer's memory."
+                if row is not None and row.fit.startswith("too big")
+                else ""
+            )
+            try:
+                go = ask(f"Download {tag}{size}?{warn} Enter starts, n cancels: ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                go = "n"
+            if go not in ("", "y", "yes"):
+                print("Nothing downloaded.")
+                return 0
+        print(f"Downloading {tag}. This window can stay open; closing it stops the download, and it continues")
+        print("where it stopped next time.")
+        try:
+            for line in local_models.progress_lines(local_models.pull(cfg, tag)):
+                print(line, flush=True)
+        except local_models.PullError as exc:
+            print(f"error: {exc}.", file=sys.stderr)
+            return 1
+        except KeyboardInterrupt:
+            print("\nStopped. Download it again to continue where it stopped.")
+            return 1
+        print(f"{tag} is downloaded.")
+    else:
+        print(f"{tag} is already downloaded.")
+    spec = f"ollama:{tag}"
+    after = model_pick.ollama_models(cfg) or []
+    if any(name == tag and not vision for name, vision in after):
+        print(f"{tag} takes no images, so it cannot see the screen and cannot be picked.")
+        return 1
+    if launch:
+        print(f"This launch names its model with {launch}, so {spec} is not picked.")
+        return 0
+    if typed:
+        print(f"To use it: freefall model set {spec}")
+        return 0
+    try:
+        use = ask(f"Use {tag} now? Enter = yes, n = no: ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        use = "n"
+    if use not in ("", "y", "yes"):
+        print(f"Model unchanged: {cfg.provider}")
+        return 0
+    try:
+        model_pick.write(base, model_pick.check(spec, base))
+    except model_pick.PickError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"Model: {spec}. Nothing leaves this computer.")
     print("The next task uses it. Earlier tasks in this Ocean window stay as context for the new model.")
     return 0
 
@@ -1726,8 +1832,12 @@ def build_parser() -> argparse.ArgumentParser:
         "model",
         help="pick the model Ocean uses (Windows and Linux); a running brain uses it from the next task on",
     )
-    mp.add_argument("action", nargs="?", choices=["pick", "list", "set", "show", "reset"])
-    mp.add_argument("spec", nargs="?", help="with set: service:model, or a number from the list")
+    mp.add_argument("action", nargs="?", choices=["pick", "list", "set", "show", "reset", "get"])
+    mp.add_argument(
+        "spec",
+        nargs="?",
+        help="with set: service:model, or a number from the list; with get: an Ollama model to download",
+    )
     mp.add_argument("--config", help="TOML config path")
     mp.set_defaults(func=cmd_model)
 

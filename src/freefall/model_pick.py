@@ -277,8 +277,8 @@ def choices(
     where = "this computer" if _is_loopback(urlsplit(root).hostname) else f"your Ollama server at {root}"
     if pulled is None:
         notes.append(
-            "Ollama is not running on this computer. Install it from ollama.com, then: ollama pull "
-            + SUGGESTED_LOCAL[0]
+            "Ollama is not running on this computer. Install it from ollama.com, then type get here to "
+            "download a local model (or: ollama pull " + SUGGESTED_LOCAL[0] + ")"
         )
     else:
         for name, vision in pulled:
@@ -292,9 +292,12 @@ def choices(
             )
         names = {n for n, _ in pulled}
         if not any(v for _, v in pulled):
-            notes.append(f"No model in Ollama can see the screen yet. Try: ollama pull {SUGGESTED_LOCAL[0]}")
+            notes.append(
+                "No model in Ollama can see the screen yet. Type get to download one here "
+                f"(or: ollama pull {SUGGESTED_LOCAL[0]})"
+            )
         elif SUGGESTED_LOCAL[0] not in names:
-            notes.append(f"Another local model to try: ollama pull {SUGGESTED_LOCAL[0]}")
+            notes.append("Type get to see more local models and download one here.")
     rows.append(Choice(first_model.DEMO_SPEC, "nowhere", "a scripted demo, dry-run only"))
     if cfg.provider not in {r.spec for r in rows}:
         vendor, _ = split_spec(cfg.provider)

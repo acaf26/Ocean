@@ -264,6 +264,18 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   If the first launch's brain window was closed, `freefall-windows` starts
   its own brain with a fresh token.
 
+- **Local models to download.** Type `download` at the task prompt (or `get`
+  in the model picker; `freefall model get`). It lists the newest model of
+  each family in Ollama's library that takes images (Gemma 4, Qwen 3.5 and
+  3.8, Ministral 3, Nemotron 3.5 Bolt, MiMo V2.6), with the download size,
+  a rough memory need and whether that fits this computer's memory. The
+  list is written by hand and dated (`src/freefall/local_models.py`); the
+  screen asks Ollama's registry for each tag's size as offered now and marks
+  a tag that is gone, and says so when the registry does not answer. A
+  number downloads that model through Ollama on this computer (`/api/pull`,
+  with progress) and offers to use it; any other Ollama model name works
+  too. Memory is an estimate and none of these models has been measured
+  with this app.
 - **API key settings.** Type `keys` (or `settings`) at the Start menu
   window's task prompt, or run `freefall keys` with the bundled brain. It
   lists OpenRouter, OpenAI, Anthropic, Gemini and DeepSeek; pick a number and

@@ -137,6 +137,7 @@ setlocal EnableDelayedExpansion
 set "TASK=!TASK:"=!"
 if /i "!TASK!"=="mode" goto mode_typed
 if /i "!TASK!"=="model" goto model_typed
+if /i "!TASK!"=="download" goto get_typed
 if /i "!TASK!"=="keys" goto keys_typed
 if /i "!TASK!"=="settings" goto keys_typed
 if "!MODE!"=="background" goto run_background
@@ -162,6 +163,17 @@ rem starts; the client then names the new recipients before the first frame.
 if not exist "%PYTHON%" goto no_picker
 echo.
 "%PYTHON%" -I -B -m freefall.cli model
+echo.
+goto ask_mode
+
+:get_typed
+endlocal
+rem The download screen: current local models that take images, with the
+rem download size and rough memory need of each, downloaded through Ollama
+rem on this computer (freefall model get). model, then get, opens it too.
+if not exist "%PYTHON%" goto no_picker
+echo.
+"%PYTHON%" -I -B -m freefall.cli model get
 echo.
 goto ask_mode
 
