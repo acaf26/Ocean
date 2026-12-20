@@ -4,12 +4,16 @@ rem unless one already answers, then ask for tasks and run each one with the
 rem Windows client, in dry-run unless the user types mode and picks another:
 rem background (one app, pointer untouched) or drive (real mouse and keyboard,
 rem experimental, after typing drive in this window; never saved).
+rem Typing model picks the model (freefall model, run by the bundled Python):
+rem the next task uses it, and the brain keeps the earlier tasks of this
+rem window as context for it (serve --keep-conversation).
 rem No program of its own: cmd.exe runs this, and the brain runs through
 rem freefall-brain.cmd (python.exe -I -B).
 setlocal EnableExtensions DisableDelayedExpansion
 title Freefall
 set "HERE=%~dp0"
 set "CLIENT=%HERE%bin\freefall-windows.exe"
+set "PYTHON=%HERE%brain\python\python.exe"
 rem timeout and ping by full path: System32 need not be on PATH.
 set "SYS=%SystemRoot%\System32"
 
@@ -53,7 +57,10 @@ set "FREEFALL_OWNER_BRAIN=ws://127.0.0.1:8765/v1/session"
 echo Starting the Freefall brain in its own window...
 rem --only-named-hosted: a key in the environment alone never picks a hosted
 rem safety checker or speech-to-text (as the client's own brain start).
-start "Freefall brain" /min "%HERE%freefall-brain.cmd" --only-named-hosted
+rem --keep-conversation: every task below is a session of its own, so the
+rem brain keeps what was asked and done (in memory, 30 minutes) for
+rem follow-ups, also after the model is changed.
+start "Freefall brain" /min "%HERE%freefall-brain.cmd" --only-named-hosted --keep-conversation
 rem timeout returns at once when stdin is not a console (the CI test runs this
 rem with stdin from nul); ping is the fallback only when timeout is missing.
 for /l %%i in (1,1,60) do (
@@ -110,11 +117,11 @@ set "APP="
 
 :ask_mode
 if "%MODE%"=="background" goto ask_mode_app
-echo Mode: %MODE%. Type mode to change it.
+echo Mode: %MODE%. Type mode to change it, model to pick the model.
 goto ask
 :ask_mode_app
 setlocal EnableDelayedExpansion
-echo Mode: background, only in !APP!. Type mode to change it.
+echo Mode: background, only in !APP!. Type mode to change it, model to pick the model.
 endlocal
 
 :ask
@@ -126,9 +133,10 @@ rem so the task stays one argument.
 setlocal EnableDelayedExpansion
 set "TASK=!TASK:"=!"
 if /i "!TASK!"=="mode" goto mode_typed
+if /i "!TASK!"=="model" goto model_typed
 if "!MODE!"=="background" goto run_background
 if "!MODE!"=="drive" goto run_drive
-"!CLIENT!" --text "!TASK!"
+"!CLIENT!" --seconds 300 --text "!TASK!"
 goto task_done
 :run_background
 "!CLIENT!" --mode background --private "!APP!" --seconds 300 --text "!TASK!"
@@ -137,6 +145,25 @@ goto task_done
 "!CLIENT!" --mode drive --drive-consent --seconds 300 --text "!TASK!"
 :task_done
 endlocal
+echo.
+goto ask_mode
+
+:model_typed
+endlocal
+rem The model picker: lists the models whose key is set and the ones pulled
+rem in Ollama on this computer, says who gets the screen for each, and saves
+rem the choice in the data folder. The brain reads it when the next task
+rem starts; the client then names the new recipients before the first frame.
+if not exist "%PYTHON%" goto no_picker
+echo.
+"%PYTHON%" -I -B -m freefall.cli model
+echo.
+goto ask_mode
+
+:no_picker
+echo The model picker needs the bundled Python, which is missing:
+echo   "%PYTHON%"
+echo Reinstall Freefall to put it back.
 echo.
 goto ask_mode
 

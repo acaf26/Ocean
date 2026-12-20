@@ -1397,6 +1397,79 @@ def cmd_bench(args) -> int:
     return 0
 
 
+# ----------------------------------------------------------------------- model
+def cmd_model(args, ask=input) -> int:
+    """The model picker of the clients without a Settings window (Windows,
+    Linux): list what this computer can use, save the choice
+    (model_pick.py). A running brain uses it from the next task on."""
+    from . import model_pick
+
+    try:
+        base = _config_from_args(args)
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    _fill_user_env_keys(base)
+    launch = model_pick.launch_named()
+    cfg = model_pick.Watcher(base, launch).current()
+    action = args.action or "pick"
+    if action == "show":
+        print(cfg.provider)
+        return 0
+    if action == "reset":
+        model_pick.clear(base)
+        print(f"Model pick removed. Freefall uses {base.provider}.")
+        return 0
+    rows: list = []
+    if action in ("list", "pick") or (args.spec or "").strip().isdigit():
+        rows, notes = model_pick.choices(cfg)
+        if action != "set":
+            for line in model_pick.menu(cfg, rows, notes):
+                print(line)
+    if action == "list":
+        return 0
+    if action == "set":
+        if not args.spec:
+            print("error: freefall model set needs a model, for example ollama:gemma4:e4b", file=sys.stderr)
+            return 2
+        answer = args.spec
+    else:
+        try:
+            answer = ask("Pick a number, or type service:model (Enter keeps the current model): ")
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+    try:
+        spec = model_pick.resolve(answer, rows)
+        if spec is None:
+            print(f"Model unchanged: {cfg.provider}")
+            return 0
+        spec = model_pick.check(spec, base)
+    except model_pick.PickError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    row = next((r for r in rows if r.spec == spec), None)
+    if row is not None and not row.usable:
+        print(f"error: {spec} {row.note}. Pick a model that takes images.", file=sys.stderr)
+        return 1
+    if launch:
+        print(
+            f"error: this launch names its model with {launch} ({base.provider}), so a pick would not be "
+            f"used. Remove {launch} to pick a model here.",
+            file=sys.stderr,
+        )
+        return 1
+    from .safety.egress import is_local
+
+    model_pick.write(base, spec)
+    if is_local("provider", spec, base):
+        where = "Nothing leaves this computer."
+    else:
+        where = f"Your screen goes to {row.where if row is not None else 'that service'}."
+    print(f"Model: {spec}. {where}")
+    print("The next task uses it. Earlier tasks in this Freefall window stay as context for the new model.")
+    return 0
+
+
 # ---------------------------------------------------------------------- models
 def cmd_models(args) -> int:
     """Public model list of OpenRouter or Vercel AI Gateway, no key sent."""
@@ -1513,6 +1586,15 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--refresh", action="store_true", help="fetch now instead of using the cache (24 h)")
     m.set_defaults(func=cmd_models)
 
+    mp = sub.add_parser(
+        "model",
+        help="pick the model Freefall uses (Windows and Linux); a running brain uses it from the next task on",
+    )
+    mp.add_argument("action", nargs="?", choices=["pick", "list", "set", "show", "reset"])
+    mp.add_argument("spec", nargs="?", help="with set: service:model, or a number from the list")
+    mp.add_argument("--config", help="TOML config path")
+    mp.set_defaults(func=cmd_model)
+
     rp = sub.add_parser("replay", help="print a recorded run (JSONL) with its timing table")
     rp.add_argument("run", nargs="?", default="runs", help="run file or runs/ directory (latest)")
     rp.set_defaults(func=cmd_replay)
@@ -1563,6 +1645,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="use a hosted safety checker or speech-to-text only when you named it (config file, "
         "FREEFALL_DECIDER / FREEFALL_STT or --decider / --stt), never just because its key is set",
+    )
+    serve.add_argument(
+        "--keep-conversation",
+        action="store_true",
+        help="keep the earlier tasks (request and result) as context across the sessions of the Freefall "
+        "that started this brain, so a follow-up works after a model change. In memory only, 30 minutes",
     )
     serve.set_defaults(func=cmd_serve)
     speech = sub.add_parser("speech-model", help="on-device speech-to-text: download, check or remove the model")
@@ -1833,7 +1921,29 @@ def cmd_serve(args):
     print(interpreter_line(), flush=True)
     if cfg.provider_note:
         print(f"note: {cfg.provider_note}", flush=True)
-    for note in serve_notes(cfg, from_user_env):
+    # The model picked with `freefall model` (model_pick.py), unless this
+    # launch names its own; Freefall.app has its own picker and passes its
+    # choice (--app-provider). Read again whenever a session starts.
+    from . import model_pick
+
+    launch = model_pick.launch_named(getattr(args, "provider", None) or getattr(args, "app_provider", None))
+    picked = model_pick.Watcher(cfg, launch)
+    planner = picked.current().provider
+    if picked.problem:
+        print(f"note: {picked.problem}", flush=True)
+    elif planner != cfg.provider:
+        print(f"note: planner {planner}, picked with freefall model", flush=True)
+    # The notes are about the planner sessions will get; what they change
+    # (a checker or speech-to-text without its key) is the brain's own.
+    own, cfg.provider = cfg.provider, planner
+    try:
+        notes = serve_notes(cfg, from_user_env)
+    finally:
+        cfg.provider = own
+    picked.refresh()
+    cfg.picked = picked
+    cfg.keep_conversation = bool(getattr(args, "keep_conversation", False))
+    for note in notes:
         print(f"note: {note}", flush=True)
     if os.environ.get("FREEFALL_EXIT_WITH_APP") == "1":
         exit_with_app()
@@ -1862,7 +1972,7 @@ def cmd_serve(args):
         print(f"error: port must be 0-65535, got {args.port}", file=sys.stderr)
         return 2
     print(
-        f"brain listening on ws://{args.host}:{args.port}/v1/session (provider={cfg.provider} decider={cfg.decider})",
+        f"brain listening on ws://{args.host}:{args.port}/v1/session (provider={planner} decider={cfg.decider})",
         flush=True,
     )
     try:

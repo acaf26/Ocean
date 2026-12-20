@@ -370,7 +370,11 @@ class Session:
         # the user's Memory: kept only while memory is on (memory.set with
         # text), dropped when it is cleared, when the mode changes and after
         # HISTORY_TTL_S. In this session only; never in run logs.
-        self._history = []  # (brain clock, mode, request, result, from_user)
+        # (clock, mode, request, result, from_user). In a box so the brain can
+        # share one list with every session of its owner (share_history).
+        self._history_box = [[]]
+        self._history_clock = self.clock
+        self.keep_history = False
         self.guide_history = []  # Guide mode: (question, what was said and shown), oldest first
         self.planning = None  # the Brain of the running task, for draw.event feedback
         self.draw_notes = []  # draw.event feedback that arrived between tasks (next task's hints)
@@ -1057,23 +1061,46 @@ class Session:
         return b
 
     @property
+    def _history(self):
+        return self._history_box[0]
+
+    @_history.setter
+    def _history(self, rows):
+        self._history_box[0] = rows
+
+    def share_history(self, conversation):
+        """Keep the earlier tasks in the brain's own list (server.Conversation)
+        instead of this session's, on its clock: the owner's next session
+        reads them, whichever model it runs. Memory need not be on."""
+        self._history_box = conversation.box
+        self._history_clock = conversation.clock
+        self.keep_history = True
+
+    @property
     def history(self):
         """(request, result, from_user) of earlier tasks that still count:
-        none with Memory off, none from another mode, none older than
-        HISTORY_TTL_S. Whatever no longer counts is dropped for good."""
-        now = self.clock.now()
-        if not self.memory:
+        none with Memory off (unless the brain keeps the conversation), none
+        from another mode, none older than HISTORY_TTL_S. Whatever no longer
+        counts is dropped for good."""
+        now = self._history_clock.now()
+        if not (self.memory or self.keep_history):
             self._history.clear()
-        self._history = [h for h in self._history if h[1] == self.mode and now - h[0] <= HISTORY_TTL_S]
-        return [(q, a, user) for _, _, q, a, user in self._history]
+        # Another mode's rows stay for that mode when the list is shared.
+        self._history = [
+            h for h in self._history if now - h[0] <= HISTORY_TTL_S and (self.keep_history or h[1] == self.mode)
+        ]
+        return [(q, a, user) for _, m, q, a, user in self._history if m == self.mode]
 
     def remember(self, t, outcome):
-        """Keep a finished acting task for follow-ups, only while Memory is on."""
-        if not self.memory:
+        """Keep a finished acting task for follow-ups, only while Memory is on
+        or the brain keeps the conversation."""
+        if not (self.memory or self.keep_history):
             self._history.clear()
             return
         _ = self.history  # expire first
-        self._history.append((self.clock.now(), self.mode, t.title[:300], outcome[:400], t.id in self.user_tasks))
+        self._history.append(
+            (self._history_clock.now(), self.mode, t.title[:300], outcome[:400], t.id in self.user_tasks)
+        )
         del self._history[:-TASK_HISTORY]
 
     def turn_busy(self):
