@@ -1,6 +1,6 @@
 //! The facts behind [`crate::ownterm`]: the console window, the process
 //! chain above us, the shell, the window in front at launch. Also the Drive
-//! run's terminal guard: minimized while Freefall works (so it is neither
+//! run's terminal guard: minimized while Ocean works (so it is neither
 //! typed into nor in the frames), restored at the end, and its pending
 //! input dropped so nothing that reached it is read as the next command.
 

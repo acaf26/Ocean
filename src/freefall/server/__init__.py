@@ -88,7 +88,7 @@ def _task_id_start() -> int:
 
 
 class Conversation:
-    """The earlier tasks of the Freefall that started this brain, kept across
+    """The earlier tasks of the Ocean that started this brain, kept across
     its sessions (`serve --keep-conversation`). The Windows client opens one
     session per task, so without this a follow-up ("do that again") has no
     context, and nothing would carry over when the user changes the model.

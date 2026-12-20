@@ -1,4 +1,4 @@
-"""The model the user picked while Freefall runs: data_dir/model-pick.json.
+"""The model the user picked while Ocean runs: data_dir/model-pick.json.
 
 The Windows and Linux clients have no Settings window. `freefall model` is
 their model picker: it lists the models this computer can use (hosted ones
@@ -305,7 +305,7 @@ def choices(
 def menu(cfg: Config, rows: list[Choice], notes: list[str]) -> list[str]:
     """The picker's lines: one numbered row per model, the current one marked."""
     width = max((len(r.spec) for r in rows), default=0)
-    lines = ["Models Freefall can use now (* is the current one):"]
+    lines = ["Models Ocean can use now (* is the current one):"]
     for i, r in enumerate(rows, 1):
         mark = "*" if r.spec == cfg.provider else " "
         tail = f"screen goes to {r.where}" if r.where != "nowhere" else "nothing leaves this computer"

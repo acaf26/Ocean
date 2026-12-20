@@ -4,7 +4,7 @@
 permissions. After an install done by an AI agent, the grants often end up
 on the terminal while Freefall.app has none, and the app "does not take
 input". The app records its own grants in
-~/Library/Application Support/Freefall/readiness.json (written by
+~/Library/Application Support/Ocean/readiness.json (written by
 FreefallCore/InputReadiness.swift at launch and on each request: no keys, no
 request text). This module reads that file and words the fixes for the app,
 not for the terminal.
@@ -17,7 +17,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-STATUS_FILE = Path("Library/Application Support/Freefall/readiness.json")
+STATUS_FILE = Path("Library/Application Support/Ocean/readiness.json")
 APP_PLACES = (Path("/Applications/Freefall.app"), Path("Applications/Freefall.app"))
 SETTINGS = "System Settings > Privacy & Security"
 
@@ -80,7 +80,7 @@ def report(status: dict | None, app: Path | None, now: float | None = None) -> t
         if app is None:
             return ["Freefall.app: not found in /Applications or ~/Applications (CLI only)."], []
         return [f"Freefall.app at {app}: no check recorded yet."], [
-            "Open Freefall.app once (open -a Freefall) so it records its own permissions, then run freefall doctor again. "
+            "Open Freefall.app once (open -a Ocean) so it records its own permissions, then run freefall doctor again. "
             "The permissions listed at the top belong to this terminal, not to Freefall.app."
         ]
     where = status.get("app_path") or (str(app) if app else "Freefall.app")
@@ -92,26 +92,26 @@ def report(status: dict | None, app: Path | None, now: float | None = None) -> t
     lines.append(f"  {'Talk shortcut':<17} {'ok' if not talk else 'NOT WORKING: ' + str(talk)}")
 
     fixes = []
-    tail = "turn on Freefall (not this terminal), then quit and reopen Freefall."
+    tail = "turn on Ocean (not this terminal), then quit and reopen Ocean."
     if not status["screen_recording"]:
         fixes.append(
-            "Freefall.app cannot see the screen: Screen Recording is off for Freefall. Open "
+            "Freefall.app cannot see the screen: Screen Recording is off for Ocean. Open "
             f"{SETTINGS} > Screen & System Audio Recording, {tail}"
         )
     if not status["accessibility"]:
         fixes.append(
             "Freefall.app cannot read or use other apps, so no screen is sent and nothing is clicked or typed: "
-            f"Accessibility is off for Freefall. Open {SETTINGS} > Accessibility (on macOS 27.3 and later: System & "
-            f"App Protection Override), {tail} Already on? Remove Freefall with - and add this copy with +."
+            f"Accessibility is off for Ocean. Open {SETTINGS} > Accessibility (on macOS 27.3 and later: System & "
+            f"App Protection Override), {tail} Already on? Remove Ocean with - and add this copy with +."
         )
     if status["microphone"] == "denied":
         fixes.append(
-            f"Freefall.app cannot hear you: the microphone is off for Freefall. Open {SETTINGS} > Microphone and "
-            "turn on Freefall, or type your request instead."
+            f"Freefall.app cannot hear you: the microphone is off for Ocean. Open {SETTINGS} > Microphone and "
+            "turn on Ocean, or type your request instead."
         )
     if talk:
         fixes.append(
-            f"Freefall.app's talk shortcut does not work: {talk} Pick another in Freefall > Settings > Shortcuts."
+            f"Freefall.app's talk shortcut does not work: {talk} Pick another in Ocean > Settings > Shortcuts."
         )
     return lines, fixes
 

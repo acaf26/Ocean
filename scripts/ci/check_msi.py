@@ -1,6 +1,6 @@
 """Check the built Windows MSI and its client before anyone installs them. Stdlib only.
 
-    python3 scripts/ci/check_msi.py tables <Freefall-x.y.z-x64.msi>
+    python3 scripts/ci/check_msi.py tables <Ocean-x.y.z-x64.msi>
     python3 scripts/ci/check_msi.py imports <freefall-windows.exe>
 
 The v0.2.0 MSI installed no launcher (no freefall.cmd, no bin\\freefall-brain.cmd),
@@ -13,7 +13,7 @@ clean Windows does not have.
 what the sources say. It fails unless the package has:
   - the launchers, the client, the brain's python.exe and LICENSE.txt, at
     their paths under the install folder;
-  - the Start menu entry "Freefall" running freefall.cmd;
+  - the Start menu entry "Ocean" running freefall.cmd;
   - bin\\ added to PATH;
   - the setup pages (license, progress, a last page naming the folder);
   - the upgrade code of every earlier release, so it upgrades in place.
@@ -34,7 +34,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-UPGRADE_CODE = "{8CE23E8A-4ACA-422D-93C7-FC73103F1D20}"
+UPGRADE_CODE = "{1F152D39-00BD-4913-B9A0-B29677B2BBE0}"
 # Paths under the install folder, compared without case.
 REQUIRED_FILES = (
     "freefall.cmd",
@@ -206,11 +206,11 @@ def problems(tables: dict[str, Table]) -> list[str]:
             s
             for s in tables["Shortcut"]
             if s.get("Directory_") == "ProgramMenuFolder"
-            and _long(s.get("Name", "")) == "Freefall"
+            and _long(s.get("Name", "")) == "Ocean"
             and s.get("Target", "").lower() in targets
         ]
         if not entry:
-            out.append("Shortcut table: no Start menu entry Freefall running freefall.cmd")
+            out.append("Shortcut table: no Start menu entry Ocean running freefall.cmd")
 
     if not any(
         re.fullmatch(r"[=+!*-]*PATH", e.get("Name", ""), re.IGNORECASE) and "[INSTALLFOLDER]bin" in e.get("Value", "")
@@ -229,7 +229,7 @@ def problems(tables: dict[str, Table]) -> list[str]:
         c.get("Source") == "WIXUI_EXITDIALOGOPTIONALTEXT" and "[INSTALLFOLDER]" in c.get("Target", "")
         for c in tables.get("CustomAction", [])
     ):
-        out.append("the last page does not say where Freefall went (WIXUI_EXITDIALOGOPTIONALTEXT)")
+        out.append("the last page does not say where Ocean went (WIXUI_EXITDIALOGOPTIONALTEXT)")
 
     props = {p["Property"]: p["Value"] for p in tables.get("Property", [])}
     if props.get("UpgradeCode", "").upper() != UPGRADE_CODE:

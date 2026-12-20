@@ -1,4 +1,4 @@
-//! Freefall client for Windows.
+//! Ocean client for Windows.
 //!
 //! The session, protocol, safety and privacy rules come from
 //! `freefall-client-core`. This crate adds the Windows backends:
@@ -54,9 +54,9 @@ pub fn disclosure(a: &Args) -> String {
         None => format!("your full screen (display {})", a.display.unwrap_or(1)),
     };
     format!(
-        "Freefall is sharing {what} with the brain at {} until this run ends. \
+        "Ocean is sharing {what} with the brain at {} until this run ends. \
          Windows draws a yellow border around what is shared. Press Esc twice to stop everything. \
-         Esc twice may not reach Freefall while a window running as administrator has focus; \
+         Esc twice may not reach Ocean while a window running as administrator has focus; \
          click another window first, or close this terminal to stop.",
         a.brain
     )
@@ -85,21 +85,21 @@ pub fn drive_notice(a: &Args, asks: bool) -> String {
     };
     format!(
         "Drive mode is experimental on Windows: tested with fakes and on a CI desktop, not yet on a physical PC.\n\
-         Freefall will move your real mouse and type with your real keyboard {place}.\n\
+         Ocean will move your real mouse and type with your real keyboard {place}.\n\
          Esc twice stops everything. Moving the mouse or pressing a key interrupts the current step.\n\
-         Esc twice may not reach Freefall while a window running as administrator has focus (Freefall cannot\n\
+         Esc twice may not reach Ocean while a window running as administrator has focus (Ocean cannot\n\
          act in such a window either): click a normal window first, or close this terminal.\n\
          Do not hold Shift, Ctrl, Alt or Win while it works. {confirmations}\n\
-         This terminal is minimized while Freefall works and comes back when it ends; Freefall never types into it.\n\
+         This terminal is minimized while Ocean works and comes back when it ends; Ocean never types into it.\n\
          This is asked on every run and not remembered."
     )
 }
 
 /// A Drive run whose brain this launch did not start (it holds no token we
 /// gave it): refused before connecting.
-pub const DRIVE_NEEDS_OWN_BRAIN: &str = "nothing done: Drive needs the brain Freefall starts itself, and the brain \
-     at this address was started some other way. Close that brain (the \"Freefall brain\" window or \
-     freefall-brain.cmd) and run again, or start Freefall from the Start menu";
+pub const DRIVE_NEEDS_OWN_BRAIN: &str = "nothing done: Drive needs the brain Ocean starts itself, and the brain \
+     at this address was started some other way. Close that brain (the \"Ocean brain\" window or \
+     freefall-brain.cmd) and run again, or start Ocean from the Start menu";
 
 /// The binary: `--fake` runs the fake backends on any OS; otherwise the real
 /// Windows backends (Windows only).
@@ -216,7 +216,7 @@ fn real(
     // Acting modes need true per-monitor DPI awareness (physical pixels).
     win::init(matches!(a.mode, Mode::Drive | Mode::Background))?;
     let target = a.private.as_deref().map(win::find_target).transpose()?;
-    // Drive never reaches Freefall's own terminal (decided once, here).
+    // Drive never reaches Ocean's own terminal (decided once, here).
     let own = if a.mode == Mode::Drive {
         win::ownterm::detect(launch_front)
     } else {
@@ -326,10 +326,10 @@ mod tests {
         assert!(full.contains("confirmation are denied"), "{full}");
         assert!(full.contains("asked on every run and not remembered"), "{full}");
         assert!(
-            full.contains("This terminal is minimized while Freefall works"),
+            full.contains("This terminal is minimized while Ocean works"),
             "{full}"
         );
-        assert!(full.contains("Freefall never types into it"), "{full}");
+        assert!(full.contains("Ocean never types into it"), "{full}");
         assert!(full.is_ascii());
         // Someone at the terminal: steps are asked in a box, never denied silently.
         let asked = drive_notice(&drive_args(&[]), true);

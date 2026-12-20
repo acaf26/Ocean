@@ -2,7 +2,7 @@
 launcher), kept in Windows Credential Manager.
 
 Each key is one generic credential of the signed-in Windows account, named
-`Freefall:<VARIABLE>` (for example `Freefall:OPENROUTER_API_KEY`). Windows
+`Ocean:<VARIABLE>` (for example `Ocean:OPENROUTER_API_KEY`). Windows
 encrypts it with that account's logon secret (DPAPI); nothing is written to
 the data folder, a config file or the registry environment. The same entries
 show in Control Panel > Credential Manager > Windows Credentials, where they
@@ -24,7 +24,7 @@ import sys
 from collections.abc import Iterable, MutableMapping
 from typing import Protocol
 
-TARGET_PREFIX = "Freefall:"
+TARGET_PREFIX = "Ocean:"
 OPT_OUT_ENV = "FREEFALL_NO_SAVED_KEYS"  # =1: never read saved keys (tests, CI)
 
 # The providers the settings screen offers, in its order: name, key variable.
@@ -146,7 +146,7 @@ class CredentialManager:
         cred = self._cred()
         cred.Type = self.CRED_TYPE_GENERIC
         cred.TargetName = TARGET_PREFIX + name
-        cred.Comment = "API key saved by Freefall"
+        cred.Comment = "API key saved by Ocean"
         cred.CredentialBlobSize = len(blob)
         cred.CredentialBlob = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_ubyte))
         cred.Persist = self.CRED_PERSIST_LOCAL_MACHINE

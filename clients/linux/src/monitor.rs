@@ -77,7 +77,7 @@ pub fn bound_trigger(shortcuts: &[(String, String)]) -> Result<String, String> {
         .ok_or_else(|| "the compositor bound no keys to the stop shortcut".into())
 }
 
-/// The app id Freefall registers with the portal before binding the stop
+/// The app id Ocean registers with the portal before binding the stop
 /// shortcut (public #906): GNOME refuses BindShortcuts from an unregistered
 /// host app with "An app id is required". The portal accepts an id only when
 /// a `.desktop` file of that basename is installed, so FREEFALL_APP_ID names

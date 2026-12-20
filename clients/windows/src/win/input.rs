@@ -3,7 +3,7 @@
 //! against the target's pid and start time; the pointer never moves.
 //! Drive mode: SendInput records tagged with EVENT_TAG in dwExtraInfo,
 //! refused while the user holds a modifier (keys the agent holds aside), kept
-//! on the target's window in Private mode, never on Freefall's own terminal
+//! on the target's window in Private mode, never on Ocean's own terminal
 //! (`ownterm`); what the agent holds is tracked and released (`keys::drive`,
 //! `Input::release_all`).
 
@@ -37,7 +37,7 @@ pub struct WinInput {
     held: Held,
     /// The layout the keys in `held` went down with (public #1561).
     held_layout: keys::HeldLayout<HKL>,
-    /// Freefall's own terminal (Drive): never typed into, clicked or scrolled.
+    /// Ocean's own terminal (Drive): never typed into, clicked or scrolled.
     own: Own,
 }
 
@@ -233,7 +233,7 @@ impl WinInput {
         )?;
         let own = &self.own;
         if !own.is_empty() {
-            // Never Freefall's own terminal: no keys while it is in front, no
+            // Never Ocean's own terminal: no keys while it is in front, no
             // move, press or scroll on it. Checked before anything is sent.
             let mut cursor = POINT::default();
             // SAFETY: plain reads; results are checked before use.

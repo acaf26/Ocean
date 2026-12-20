@@ -6,11 +6,14 @@
   </picture>
 </h1>
 
-> **This copy is a Windows build of [Freefall](https://github.com/walidboulanouar/freefall) (MIT).**
+> **Ocean is a Windows build of [Freefall](https://github.com/walidboulanouar/freefall) (MIT, see [LICENSE](LICENSE)).**
 > It adds Drive mode on Windows from [partham20's fork](https://github.com/partham20/freefall), a model
 > picker (hosted models and local ones through Ollama, changed between tasks with the conversation kept),
-> and a setup `.exe`. Download `Freefall-windows-x64-setup.exe` from this repository's Releases.
+> API key settings kept in Windows Credential Manager, and a setup `.exe`. Download
+> `Ocean-windows-x64-setup.exe` from this repository's Releases.
 > Install and test guide (Hebrew): [docs/windows/INSTALL.he.md](docs/windows/INSTALL.he.md).
+> The product is called Ocean in the Windows installer, the Start menu and its windows. The code keeps
+> upstream's names (the `freefall` package and commands, `FREEFALL_*` variables, the Mac and Linux apps).
 > The rest of this page is upstream's README; its download links and badges point at the upstream project.
 
 <p align="center">

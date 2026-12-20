@@ -463,7 +463,7 @@ def selected_key_report(cfg: Config, app_provider: str | None, app_key_saved: bo
         elif app_key_saved is False:
             lines.append(
                 f"FAIL: Freefall.app uses {app_provider}, but no {account} is saved in the app yet, so every "
-                "request in the app fails. Paste it in Freefall > Settings > Models."
+                "request in the app fails. Paste it in Ocean > Settings > Models."
             )
         else:
             lines.append(f"Freefall.app uses {app_provider}; could not check the Keychain for {account}.")
@@ -474,9 +474,9 @@ PERM_PANES = {
     "Screen Recording": (
         "Privacy_ScreenCapture",
         "Screen & System Audio Recording",
-        "Freefall cannot see the screen, so the model gets no frames.",
+        "Ocean cannot see the screen, so the model gets no frames.",
     ),
-    "Accessibility": ("Privacy_Accessibility", "Accessibility", "Freefall cannot press buttons or type in live mode."),
+    "Accessibility": ("Privacy_Accessibility", "Accessibility", "Ocean cannot press buttons or type in live mode."),
     "Input Monitoring": (
         "Privacy_ListenEvent",
         "Input Monitoring",
@@ -615,7 +615,7 @@ def _model_fixes(
     if app_name and app_account and app_key_saved is False:
         fixes.append(
             f"Freefall.app uses {app_name}, which needs {app_account}, but none is saved in the app, so "
-            f"every request in the app fails. Paste the key in Freefall > Settings > Models, or pick "
+            f"every request in the app fails. Paste the key in Ocean > Settings > Models, or pick "
             "Local there to use Ollama on this Mac with no key."
         )
 
@@ -628,7 +628,7 @@ def doctor_notes(cfg: Config) -> list[str]:
         vendor = _key_vendor(cfg.decider) or "openai"
         env = (cfg.key_envs.get(vendor) or [KEY_ENV_FOR.get(vendor, "OPENAI_API_KEY")])[0]
         notes.append(
-            f"The safety checker {cfg.decider} has no key, so Freefall uses the offline 'local' checker. "
+            f"The safety checker {cfg.decider} has no key, so Ocean uses the offline 'local' checker. "
             f"That works; set {env} for a smarter one."
         )
     return notes
@@ -725,10 +725,10 @@ def chatgpt_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str | 
     if not codex:
         if chatgpt.ownership_issue():
             line = "Codex CLI lookup skipped (file ownership checks unavailable on this platform)"
-            fix = "Freefall cannot verify Codex CLI file ownership. Choose another provider."
+            fix = "Ocean cannot verify Codex CLI file ownership. Choose another provider."
             return line, fix if selected else None
         return (
-            "Codex CLI not found (optional: lets Freefall use your ChatGPT plan, provider chatgpt:)",
+            "Codex CLI not found (optional: lets Ocean use your ChatGPT plan, provider chatgpt:)",
             chatgpt.INSTALL_HINT if selected else None,
         )
     state = (status or chatgpt.login_status)(codex)
@@ -1060,7 +1060,7 @@ async def _run_async(args, cfg: Config) -> int:
             except VoiceDecisionFailed:
                 out(
                     "voice decision failed. Speech was transcribed, but the model could not tell "
-                    "whether you were addressing Freefall. Check --decider and try again."
+                    "whether you were addressing Ocean. Check --decider and try again."
                 )
                 return 3
             except Exception as exc:
@@ -1186,7 +1186,7 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
                 warned_stt = True
             if not warned_decision and pipe.had_final_decision_failure:
                 out(
-                    "voice decision failed. Freefall could not tell if you were addressing it. "
+                    "voice decision failed. Ocean could not tell if you were addressing it. "
                     "Check --decider. Still listening."
                 )
                 warned_decision = True
@@ -1419,7 +1419,7 @@ def cmd_model(args, ask=input) -> int:
         return 0
     if action == "reset":
         model_pick.clear(base)
-        print(f"Model pick removed. Freefall uses {base.provider}.")
+        print(f"Model pick removed. Ocean uses {base.provider}.")
         return 0
     rows: list = []
     if action in ("list", "pick") or (args.spec or "").strip().isdigit():
@@ -1467,7 +1467,7 @@ def cmd_model(args, ask=input) -> int:
     else:
         where = f"Your screen goes to {row.where if row is not None else 'that service'}."
     print(f"Model: {spec}. {where}")
-    print("The next task uses it. Earlier tasks in this Freefall window stay as context for the new model.")
+    print("The next task uses it. Earlier tasks in this Ocean window stay as context for the new model.")
     return 0
 
 
@@ -1627,11 +1627,11 @@ def cmd_models(args) -> int:
         f"(catalog from {cat.date}, {cat.source})"
     )
     for m in models:
-        mark = "  tested with Freefall" if m.tested else ""
+        mark = "  tested with Ocean" if m.tested else ""
         caps = ",".join(c for c, on in (("images", m.vision), ("tools", m.tools)) if on) or "-"
         print(f"  {cat.vendor}:{m.id:<48} {caps:<13}{mark}")
     if not args.vision or not args.tools:
-        print(f"Freefall needs both: freefall models --provider {cat.vendor} --vision --tools")
+        print(f"Ocean needs both: freefall models --provider {cat.vendor} --vision --tools")
     return 0
 
 
@@ -1724,7 +1724,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     mp = sub.add_parser(
         "model",
-        help="pick the model Freefall uses (Windows and Linux); a running brain uses it from the next task on",
+        help="pick the model Ocean uses (Windows and Linux); a running brain uses it from the next task on",
     )
     mp.add_argument("action", nargs="?", choices=["pick", "list", "set", "show", "reset"])
     mp.add_argument("spec", nargs="?", help="with set: service:model, or a number from the list")
@@ -1793,7 +1793,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument(
         "--keep-conversation",
         action="store_true",
-        help="keep the earlier tasks (request and result) as context across the sessions of the Freefall "
+        help="keep the earlier tasks (request and result) as context across the sessions of the Ocean "
         "that started this brain, so a follow-up works after a model change. In memory only, 30 minutes",
     )
     serve.set_defaults(func=cmd_serve)
@@ -1992,8 +1992,8 @@ def serve_notes(
         elif sys.platform == "win32":
             notes.append(
                 f"model {cfg.provider} needs {env}, which is not set. Tasks will fail until you type keys "
-                f"in the Freefall window and paste it (or add {env} to your user environment variables "
-                "and restart Freefall), or pick another model."
+                f"in the Ocean window and paste it (or add {env} to your user environment variables "
+                "and restart Ocean), or pick another model."
             )
         else:
             note = (
@@ -2044,7 +2044,7 @@ def interpreter_line(executable: str | None = None, prefix: str | None = None, b
     elif prefix != base_prefix:
         origin = f"venv {prefix}"
     elif p.name == "python" and (p.parent / "AppRun").is_file() and (p.parent / "usr/bin/freefall-linux").is_file():
-        origin = "bundled in Freefall AppImage"
+        origin = "bundled in Ocean AppImage"
     else:
         origin = "not bundled"
     return f"brain python: {exe} (Python {platform.python_version()}, {origin})"

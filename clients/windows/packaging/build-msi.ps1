@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Build the Freefall MSI for Windows x64: the client and the bundled brain.
+  Build the Ocean MSI for Windows x64: the client and the bundled brain.
 
 .DESCRIPTION
   1. cargo build --locked --release of freefall-windows.
@@ -15,8 +15,8 @@
      (--require-hashes --no-deps, wheels only, PyPI only, no pip config), then
      the brain built offline from this checkout, by a host Python of the same
      minor version (the embeddable one has no pip).
-  4. WiX Toolset 5 (pinned) builds out\Freefall-<version>-x64.msi.
-  5. The same WiX wraps that MSI in out\Freefall-<version>-x64-setup.exe
+  4. WiX Toolset 5 (pinned) builds out\Ocean-<version>-x64.msi.
+  5. The same WiX wraps that MSI in out\Ocean-<version>-x64-setup.exe
      (FreefallSetup.wxs), the one file a user downloads and runs.
 
   It builds a file. It does not sign, upload or publish anything. It prints
@@ -294,7 +294,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $Tools "wix.exe"))) {
   if ($LASTEXITCODE -ne 0) { throw "cannot install WiX $WixVersion" }
 }
 $Wix = Join-Path $Tools "wix.exe"
-$Msi = Join-Path $Out "Freefall-$Version-x64.msi"
+$Msi = Join-Path $Out "Ocean-$Version-x64.msi"
 # The UI extension (license, progress and last pages), pinned to the WiX
 # version, in a cache under out\ (wix reads .wix\extensions in the current
 # folder) so no extension from this machine's global cache is used.
@@ -319,7 +319,7 @@ Write-Host "Not signed and not published. Install for a test with: msiexec /i `"
 # one file to download and run. Its bootstrapper extension is pinned to the
 # WiX version like the UI extension.
 Write-Host "setup .exe (WiX $WixVersion bundle)"
-$Setup = Join-Path $Out "Freefall-$Version-x64-setup.exe"
+$Setup = Join-Path $Out "Ocean-$Version-x64-setup.exe"
 $BalExt = "WixToolset.BootstrapperApplications.wixext/$WixVersion"
 Push-Location -LiteralPath $Out
 try {

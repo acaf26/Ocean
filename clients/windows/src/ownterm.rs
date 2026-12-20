@@ -1,4 +1,4 @@
-//! Freefall never types or clicks into its own terminal (Round 2, D3). Pure
+//! Ocean never types or clicks into its own terminal (Round 2, D3). Pure
 //! and tested on any OS: which windows are "ours" is decided once at launch
 //! from facts `win::ownterm` gathers, and every Drive batch is checked
 //! against them before anything is sent.
@@ -8,11 +8,11 @@
 //!   Windows Terminal builds that own the hidden pseudo console window);
 //! - B. its process is ours or an ancestor of ours ([`ancestors`]): the
 //!   terminal app that hosts the shell that started us;
-//! - C. it was in front when Freefall started and is a terminal's window
+//! - C. it was in front when Ocean started and is a terminal's window
 //!   ([`launch_window`]): Windows Terminal as the default terminal started
 //!   from the Start menu, which is not our ancestor.
 //!
-//! Limit: Freefall cannot drive the terminal application that hosts it
+//! Limit: Ocean cannot drive the terminal application that hosts it
 //! (any window of that process).
 
 use freefall_client_core::plan::PlannedEvent;
@@ -22,7 +22,7 @@ use crate::keys;
 /// The refusal for a batch that would reach our own terminal. Nothing was
 /// sent, so the brain may plan another step (the only Drive refusal it
 /// recovers from).
-pub const OWN_TERMINAL: &str = "own_terminal: Freefall's own terminal is in front or under the pointer; \
+pub const OWN_TERMINAL: &str = "own_terminal: Ocean's own terminal is in front or under the pointer; \
      click the target app's window or its taskbar button first";
 
 /// Window classes of a terminal: Windows Terminal and classic conhost.
@@ -115,7 +115,7 @@ pub fn ancestors(procs: &[Proc], me: u32, shell_pid: u32) -> Vec<u32> {
     chain
 }
 
-/// Rule C: the window in front when Freefall started counts as ours only
+/// Rule C: the window in front when Ocean started counts as ours only
 /// when it is a terminal's window, so a delayed start cannot mark Chrome.
 pub fn launch_window(front: isize, class: &str) -> Option<isize> {
     (front != 0 && TERMINAL_CLASSES.contains(&class)).then_some(front)

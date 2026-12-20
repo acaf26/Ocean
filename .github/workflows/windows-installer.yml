@@ -1,4 +1,4 @@
-# The Windows download: Freefall-windows-x64-setup.exe (and the MSI inside it).
+# The Windows download: Ocean-windows-x64-setup.exe (and the MSI inside it).
 #
 # Run by hand (Actions > Windows installer > Run workflow) to build and test
 # the installer without publishing: the files stay as workflow artifacts.
@@ -7,7 +7,7 @@
 # downloaded from the repository's Releases page on any PC.
 #
 # Each run builds on a clean windows-latest machine, then installs, checks
-# and removes Freefall twice there: once from the MSI (check-msi.ps1) and
+# and removes Ocean twice there: once from the MSI (check-msi.ps1) and
 # once from the setup .exe (check-setup.ps1). Nothing is signed: Windows
 # SmartScreen says "unknown publisher" the first time the setup runs.
 name: Windows installer
@@ -70,7 +70,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          $msi = "clients/windows/packaging/out/Freefall-$env:VERSION-x64.msi"
+          $msi = "clients/windows/packaging/out/Ocean-$env:VERSION-x64.msi"
           python -I scripts/ci/check_msi.py tables $msi
           if ($LASTEXITCODE -ne 0) { throw "the MSI is incomplete (see above)" }
           clients/windows/packaging/check-msi.ps1 -Msi $msi -Version $env:VERSION
@@ -78,7 +78,7 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: clients/windows/packaging/check-setup.ps1 -Setup "clients/windows/packaging/out/Freefall-$env:VERSION-x64-setup.exe" -Version $env:VERSION
+        run: clients/windows/packaging/check-setup.ps1 -Setup "clients/windows/packaging/out/Ocean-$env:VERSION-x64-setup.exe" -Version $env:VERSION
       - name: Keep the install logs when a check fails
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -93,8 +93,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item "clients/windows/packaging/out/Freefall-$env:VERSION-x64-setup.exe" dist/Freefall-windows-x64-setup.exe
-          Copy-Item "clients/windows/packaging/out/Freefall-$env:VERSION-x64.msi" dist/Freefall-windows-x64.msi
+          Copy-Item "clients/windows/packaging/out/Ocean-$env:VERSION-x64-setup.exe" dist/Ocean-windows-x64-setup.exe
+          Copy-Item "clients/windows/packaging/out/Ocean-$env:VERSION-x64.msi" dist/Ocean-windows-x64.msi
           $lines = Get-ChildItem dist | Sort-Object Name | ForEach-Object {
             (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLower() + "  " + $_.Name
           }
@@ -102,7 +102,7 @@ jobs:
           $lines | ForEach-Object { $_ >> $env:GITHUB_STEP_SUMMARY }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: Freefall-windows-x64
+          name: Ocean-windows-x64
           path: dist/*
           if-no-files-found: error
           retention-days: 14
@@ -121,7 +121,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          name: Freefall-windows-x64
+          name: Ocean-windows-x64
           path: dist
       - name: The files match their SHA-256
         working-directory: dist
@@ -138,6 +138,6 @@ jobs:
             echo "::error::a release for $TAG already exists; not changing it"
             exit 1
           fi
-          gh release create "$TAG" dist/Freefall-windows-x64-setup.exe dist/Freefall-windows-x64.msi dist/SHA256SUMS \
-            --verify-tag --prerelease --title "Freefall for Windows $VERSION" \
+          gh release create "$TAG" dist/Ocean-windows-x64-setup.exe dist/Ocean-windows-x64.msi dist/SHA256SUMS \
+            --verify-tag --prerelease --title "Ocean for Windows $VERSION" \
             --notes-file docs/windows/RELEASE-NOTES.md

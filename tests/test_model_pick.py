@@ -2,7 +2,7 @@
 
 `freefall model` lists what this computer can use and saves the choice in
 the data folder; a running brain uses it for the next session, and the
-earlier tasks of the Freefall that started the brain go to the new model as
+earlier tasks of the Ocean that started the brain go to the new model as
 context (`serve --keep-conversation`).
 
 No network, model or OS input: a fake Ollama (httpx.MockTransport), real
@@ -186,9 +186,9 @@ def test_freefall_model_lists_asks_and_saves_the_choice(cfg, monkeypatch, capsys
     code, asked = run_model(cfg, monkeypatch, answer="2", local=local)
     out = capsys.readouterr().out
     assert code == 0 and len(asked) == 1
-    assert "Models Freefall can use now" in out
+    assert "Models Ocean can use now" in out
     assert "Model: ollama:gemma4:e4b. Nothing leaves this computer." in out
-    assert "Earlier tasks in this Freefall window stay as context for the new model" in out
+    assert "Earlier tasks in this Ocean window stay as context for the new model" in out
     assert model_pick.read(cfg) == "ollama:gemma4:e4b"
     # Enter keeps it; the menu now marks the picked model.
     code, _ = run_model(cfg, monkeypatch, answer="", local=local)
@@ -266,7 +266,7 @@ def earlier(context):
 
 
 def test_a_model_change_between_tasks_keeps_the_conversation(cfg, monkeypatch):
-    """The Freefall window on Windows: a task, `model`, a follow-up. The new
+    """The Ocean window on Windows: a task, `model`, a follow-up. The new
     model plans the follow-up and is told what was asked and done before."""
     as_brain_host(monkeypatch, "windows")
     monkeypatch.setenv("OPENROUTER_API_KEY", "k")

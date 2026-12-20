@@ -22,7 +22,7 @@ use crate::ownterm::Own;
 use crate::winlist;
 
 /// Said when a run that acts did not get per-monitor DPI awareness v2.
-pub const NOT_DPI_AWARE: &str = "Windows did not give Freefall per-monitor DPI awareness, so on a scaled display \
+pub const NOT_DPI_AWARE: &str = "Windows did not give Ocean per-monitor DPI awareness, so on a scaled display \
      its clicks would land in the wrong place; nothing was done. Check that no compatibility setting overrides \
      high DPI scaling for freefall-windows.exe (Properties, Compatibility, Change high DPI settings), then run again.";
 
@@ -70,7 +70,7 @@ pub fn find_target(name: &str) -> Result<TargetBinding, String> {
 
 /// Capture, UI Automation, input and the process probe. `target` is the
 /// bound instance in Private mode; None for full screen. `own`: what Drive
-/// input must never reach (Freefall's own terminal), `Own::none()` otherwise.
+/// input must never reach (Ocean's own terminal), `Own::none()` otherwise.
 pub fn backends(target: Option<TargetBinding>, background: bool, own: Own) -> Result<Backends, String> {
     Ok(Backends {
         capture: Box::new(capture::WinCapture::new(target)?),

@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 /// The box's title.
-pub const TITLE: &str = "Freefall: allow this step?";
+pub const TITLE: &str = "Ocean: allow this step?";
 
 /// The most characters of the brain's summary the box shows.
 pub const MAX_SUMMARY: usize = 300;
@@ -38,7 +38,7 @@ pub fn clean(summary: &str) -> String {
 /// stop everything. Yes is never the default button (`win::confirm`).
 pub fn box_text(summary: &str, seconds: u64) -> String {
     format!(
-        "Freefall wants to do this step:\n\n{}\n\nAllow it? No answer in {seconds} seconds means No.\n\
+        "Ocean wants to do this step:\n\n{}\n\nAllow it? No answer in {seconds} seconds means No.\n\
          Esc twice stops everything.",
         clean(summary)
     )

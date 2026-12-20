@@ -1,4 +1,4 @@
-# Freefall for Windows
+# Ocean for Windows
 
 The Windows client: the shared Rust core (`../core`) plus real Windows
 backends. One binary, `freefall-windows`, talks to the brain over the loopback
@@ -64,7 +64,7 @@ the agent) applies while commands run or the agent holds a key or button,
 and not in background or guide mode, as in the macOS app: the rest of the
 batch never runs and held keys are let go.
 
-Esc twice may not reach Freefall while a window running as administrator
+Esc twice may not reach Ocean while a window running as administrator
 has focus: Windows does not pass input meant for an elevated window to a
 non-elevated process's hooks. Click a normal window first, or close the
 terminal running `freefall-windows`. The client says so before the first frame.
@@ -93,7 +93,7 @@ terminal running `freefall-windows`. The client says so before the first frame.
   change instead of clicking in the wrong place.
 - Steps that need a confirmation (a step the brain's safety check holds for
   your yes, such as sending or deleting) ask you in a topmost Yes/No box
-  titled "Freefall: allow this step?", in Drive and Background runs with a
+  titled "Ocean: allow this step?", in Drive and Background runs with a
   terminal on stdin and without `--yes`. No is the default button, so a stray
   Enter or Space denies; one Esc does nothing; no answer in 55 seconds is No;
   Esc twice closes the box and stops everything. Clicking or typing to
@@ -102,7 +102,7 @@ terminal running `freefall-windows`. The client says so before the first frame.
   `type` never lands somewhere else). Without a terminal on stdin (a pipe, a
   file), with `--yes`, with `--fake`, and in dry-run and guide, these steps
   are denied as before. Answers are never remembered.
-- Freefall never types into or clicks on its own terminal. It is decided once
+- Ocean never types into or clicks on its own terminal. It is decided once
   at launch which windows are its own: the console window (and its owner),
   every window of the processes above `freefall-windows` up to (not
   including) Explorer, such as Windows Terminal, VS Code or conhost, and a
@@ -115,7 +115,7 @@ terminal running `freefall-windows`. The client says so before the first frame.
   `own_terminal`; the brain then gets another turn to click the right app
   (at most twice in a row). When the run ends, whatever is waiting in the
   console's input is dropped, so nothing the agent typed can become the
-  next command. Limit: Freefall cannot drive the terminal application that
+  next command. Limit: Ocean cannot drive the terminal application that
   hosts it (any window of that process), and an elevated terminal cannot be
   minimized from a normal process.
 
@@ -176,7 +176,7 @@ hosted one never turns a hosted safety checker on.
 
 **The conversation follows the model.** The Start menu entry starts its
 brain with `--keep-conversation`: the brain keeps the last six tasks of the
-Freefall that started it (the request and how it ended, per mode, for 30
+Ocean that started it (the request and how it ended, per mode, for 30
 minutes, in memory only) and gives them to the planner of the next task as
 untrusted context, the same rows the Mac app's Memory keeps within one
 session. So "do that again" works after a model change. A `freefall-windows`
@@ -218,7 +218,7 @@ particular apps, Windows versions and display configurations.
 
 ## Packaging
 
-`packaging/build-msi.ps1` builds `Freefall-<version>-x64.msi` (WiX 5, pinned):
+`packaging/build-msi.ps1` builds `Ocean-<version>-x64.msi` (WiX 5, pinned):
 the release client in `bin\` (added to PATH), the python.org Windows
 embeddable Python in `brain\python\` (version and SHA-256 pinned in the
 script), the brain and its dependencies next to it, `freefall-brain.cmd`
@@ -249,17 +249,17 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   client acts on nothing the brain sends (no command, element table or
   confirmation reply), and without it the run stops with "brain not
   verified" before any frame. The token never crosses the socket. If another
-  program (not a Freefall brain) holds the asked port, the client starts its
+  program (not a Ocean brain) holds the asked port, the client starts its
   brain on the next free one, up to 10 ports on. A brain started by hand
   (`freefall-brain.cmd`, no token) is used as it is, and the run prints
   "brain not verified: this launch did not start the brain".
 
 - **A second launch.** A brain started with a token serves only the
-  Freefall that started it. A second Start menu launch, or
+  Ocean that started it. A second Start menu launch, or
   `freefall-windows` in a terminal, while that brain runs is refused by
-  it: the client says "another Freefall is running ... Close that Freefall
-  first (on Windows, the "Freefall brain" window on the taskbar)" and exits
-  3, and the Start menu entry prints "Freefall is already running" at once
+  it: the client says "another Ocean is running ... Close that Ocean
+  first (on Windows, the "Ocean brain" window on the taskbar)" and exits
+  3, and the Start menu entry prints "Ocean is already running" at once
   instead of waiting a minute for a second brain that cannot get the port.
   If the first launch's brain window was closed, `freefall-windows` starts
   its own brain with a fresh token.
@@ -269,7 +269,7 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   lists OpenRouter, OpenAI, Anthropic, Gemini and DeepSeek; pick a number and
   paste the key (hidden), `d` and a number removes one. Each key is a generic
   credential of your Windows account in Credential Manager
-  (`Freefall:OPENROUTER_API_KEY` and so on; Windows encrypts it with your
+  (`Ocean:OPENROUTER_API_KEY` and so on; Windows encrypts it with your
   logon secret, DPAPI), never a file, and is never printed. A saved key wins
   over the same environment variable; the environment stays the fallback for
   a provider with no saved key. The brain reads the saved keys again when a
@@ -301,10 +301,10 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   config". `freefall-brain.cmd` run by hand does not add the flag.
 
 - **What a user sees.** The installer shows the license, its progress and a
-  last page that says where Freefall was installed and that it is in the
+  last page that says where Ocean was installed and that it is in the
   Start menu (WiX's UI extension, pinned to the WiX version). The Start menu
-  entry "Freefall" (all users) runs `freefall.cmd`. It first says that
-  Freefall plans each task and shows what it would do (dry-run) unless you
+  entry "Ocean" (all users) runs `freefall.cmd`. It first says that
+  Ocean plans each task and shows what it would do (dry-run) unless you
   pick another mode, and that Drive is experimental. It starts the brain in
   its own minimized window through `freefall-brain.cmd`, unless a brain
   already answers. It waits up to a minute for the connection check to pass
@@ -318,7 +318,7 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   Enter alone keeps dry-run, and the choice is never saved. It calls
   `timeout` (or `ping`) from `%SystemRoot%\System32`, so it does not need
   System32 on PATH. `cmd.exe` runs both launchers, so no new program ships
-  for them; the build writes them with CRLF line ends. Apps and features lists Freefall
+  for them; the build writes them with CRLF line ends. Apps and features lists Ocean
   with links to the project and its issues, and removes it.
 - **Package check.** Before installing anything, the `msi` CI job and the
   release job run `scripts/ci/check_msi.py tables` on the built MSI. It reads
@@ -390,7 +390,7 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   folder or the cargo home.
 
 - **A setup .exe.** After the MSI, the build wraps it in
-  `Freefall-<version>-x64-setup.exe` (`FreefallSetup.wxs`, a WiX Burn bundle
+  `Ocean-<version>-x64-setup.exe` (`FreefallSetup.wxs`, a WiX Burn bundle
   with the bootstrapper extension pinned to the WiX version): one file to
   download and run, with the license and progress pages, one elevation
   prompt and one Apps and features entry that removes both. It carries
@@ -402,7 +402,7 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
 - **The download.** `.github/workflows/windows-installer.yml` ("Windows
   installer") builds and checks both files when run by hand and keeps them
   as artifacts; on a `windows-v<version>` tag it also publishes
-  `Freefall-windows-x64-setup.exe`, `Freefall-windows-x64.msi` and
+  `Ocean-windows-x64-setup.exe`, `Ocean-windows-x64.msi` and
   `SHA256SUMS` as a pre-release. Install and test guide (Hebrew):
   `docs/windows/INSTALL.he.md`.
 

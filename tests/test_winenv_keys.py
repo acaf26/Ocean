@@ -119,4 +119,4 @@ def test_a_key_missing_everywhere_says_to_add_it_and_restart_freefall(monkeypatc
     assert _fill_user_env_keys(cfg, read=reader({})) == []
     note = serve_notes(cfg, [])[-1]
     assert "needs OPENROUTER_API_KEY" in note and "user environment variables" in note
-    assert "restart Freefall" in note and "both the brain" not in note
+    assert "restart Ocean" in note and "both the brain" not in note

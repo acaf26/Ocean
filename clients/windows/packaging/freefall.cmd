@@ -1,5 +1,5 @@
 @echo off
-rem Freefall (the Start menu entry): start the bundled brain in its own window
+rem Ocean (the Start menu entry): start the bundled brain in its own window
 rem unless one already answers, then ask for tasks and run each one with the
 rem Windows client, in dry-run unless the user types mode and picks another:
 rem background (one app, pointer untouched) or drive (real mouse and keyboard,
@@ -13,14 +13,14 @@ rem Manager; the brain reads it when the next task starts.
 rem No program of its own: cmd.exe runs this, and the brain runs through
 rem freefall-brain.cmd (python.exe -I -B).
 setlocal EnableExtensions DisableDelayedExpansion
-title Freefall
+title Ocean
 set "HERE=%~dp0"
 set "CLIENT=%HERE%bin\freefall-windows.exe"
 set "PYTHON=%HERE%brain\python\python.exe"
 rem timeout and ping by full path: System32 need not be on PATH.
 set "SYS=%SystemRoot%\System32"
 
-echo Freefall plans each task and shows what it would do (dry-run) unless you pick another mode.
+echo Ocean plans each task and shows what it would do (dry-run) unless you pick another mode.
 echo Drive mode is experimental.
 echo.
 
@@ -39,7 +39,7 @@ if not exist "%CLIENT%" goto no_client
 "%CLIENT%" --fake >nul 2>&1
 set "CODE=%errorlevel%"
 if "%CODE%"=="0" goto ready
-rem 3: another Freefall's brain answers and serves only the Freefall that
+rem 3: another Ocean's brain answers and serves only the Ocean that
 rem started it. A second brain could not get the port: say so instead.
 if "%CODE%"=="3" goto other_freefall
 if not "%CODE%"=="1" goto client_failed
@@ -57,52 +57,52 @@ rem Mac app). The check below waits for that proof, not for any reply.
 for /f "delims=" %%t in ('call "%MISSING%" -I -B -c "import secrets; print(secrets.token_hex(32))"') do set "FREEFALL_OWNER_TOKEN=%%t"
 if not defined FREEFALL_OWNER_TOKEN goto no_token
 set "FREEFALL_OWNER_BRAIN=ws://127.0.0.1:8765/v1/session"
-echo Starting the Freefall brain in its own window...
+echo Starting the Ocean brain in its own window...
 rem --only-named-hosted: a key in the environment alone never picks a hosted
 rem safety checker or speech-to-text (as the client's own brain start).
 rem --keep-conversation: every task below is a session of its own, so the
 rem brain keeps what was asked and done (in memory, 30 minutes) for
 rem follow-ups, also after the model is changed.
-start "Freefall brain" /min "%HERE%freefall-brain.cmd" --only-named-hosted --keep-conversation
+start "Ocean brain" /min "%HERE%freefall-brain.cmd" --only-named-hosted --keep-conversation
 rem timeout returns at once when stdin is not a console (the CI test runs this
 rem with stdin from nul); ping is the fallback only when timeout is missing.
 for /l %%i in (1,1,60) do (
   if exist "%SYS%\timeout.exe" ("%SYS%\timeout.exe" /t 1 /nobreak >nul 2>&1) else ("%SYS%\ping.exe" -n 2 127.0.0.1 >nul 2>&1)
   "%CLIENT%" --fake >nul 2>&1 && goto ready
 )
-echo The brain did not answer within a minute. Open the "Freefall brain"
+echo The brain did not answer within a minute. Open the "Ocean brain"
 echo window on the taskbar to see why.
 pause
 exit /b 1
 
 :other_freefall
-echo Freefall is already running: its brain serves only the Freefall that
-echo started it. Close the "Freefall brain" window on the taskbar (and the
-echo other Freefall window), then start Freefall again.
+echo Ocean is already running: its brain serves only the Ocean that
+echo started it. Close the "Ocean brain" window on the taskbar (and the
+echo other Ocean window), then start Ocean again.
 goto stop
 
 :no_token
-echo Freefall cannot start its brain: the bundled Python made no owner token:
+echo Ocean cannot start its brain: the bundled Python made no owner token:
 echo   "%MISSING%"
-echo Reinstall Freefall to put it back.
+echo Reinstall Ocean to put it back.
 goto stop
 
 :no_client
-echo Freefall cannot start: the Windows client is missing:
+echo Ocean cannot start: the Windows client is missing:
 echo   "%CLIENT%"
-echo Reinstall Freefall to put it back.
+echo Reinstall Ocean to put it back.
 goto stop
 
 :client_failed
-echo Freefall cannot start: the Windows client exited with code %CODE%:
+echo Ocean cannot start: the Windows client exited with code %CODE%:
 echo   "%CLIENT%"
-echo Run that file in a terminal to see the error, or reinstall Freefall.
+echo Run that file in a terminal to see the error, or reinstall Ocean.
 goto stop
 
 :missing
-echo Freefall cannot start its brain: this file is missing:
+echo Ocean cannot start its brain: this file is missing:
 echo   "%MISSING%"
-echo Reinstall Freefall to put it back.
+echo Reinstall Ocean to put it back.
 goto stop
 
 :stop
@@ -110,7 +110,7 @@ pause
 exit /b 1
 
 :ready
-echo Freefall is ready. Esc twice stops a task.
+echo Ocean is ready. Esc twice stops a task.
 echo The brain keeps running in its own window; close that window to stop it.
 echo.
 rem The mode of this window only: dry-run until the user types mode. Drive's
@@ -129,7 +129,7 @@ endlocal
 
 :ask
 set "TASK="
-set /p "TASK=What should Freefall do? "
+set /p "TASK=What should Ocean do? "
 if not defined TASK goto ask
 rem Delayed expansion keeps & | < > ^ in the task as text; quotes are dropped
 rem so the task stays one argument.
@@ -179,7 +179,7 @@ goto ask_mode
 :no_picker
 echo The model picker and the API key settings need the bundled Python, which is missing:
 echo   "%PYTHON%"
-echo Reinstall Freefall to put it back.
+echo Reinstall Ocean to put it back.
 echo.
 goto ask_mode
 
@@ -222,13 +222,13 @@ rem Drive needs the brain this window started: the client proves its token.
 if not defined FREEFALL_OWNER_TOKEN goto drive_not_ours
 echo.
 echo Drive mode is experimental on Windows: tested with fakes and on a CI desktop, not yet on a physical PC.
-echo Freefall will move your real mouse and type with your real keyboard on your main display.
+echo Ocean will move your real mouse and type with your real keyboard on your main display.
 echo Esc twice stops everything. Moving the mouse or pressing a key interrupts the current step.
-echo Esc twice may not reach Freefall while a window running as administrator has focus:
+echo Esc twice may not reach Ocean while a window running as administrator has focus:
 echo click a normal window first, or close this window.
 echo Do not hold Shift, Ctrl, Alt or Win while it works.
 echo Steps that need a confirmation ask you in a Yes/No box; no answer in 55 seconds means No.
-echo This window is minimized while Freefall works and comes back when it ends; Freefall never types into it.
+echo This window is minimized while Ocean works and comes back when it ends; Ocean never types into it.
 echo This yes lasts until you change the mode or close this window. It is not saved.
 set "YES="
 set /p "YES=Type drive and press Enter to allow it (anything else keeps dry-run): "
@@ -243,8 +243,8 @@ goto ask_mode
 
 :drive_not_ours
 echo Drive needs the brain this window starts, and a brain was already running
-echo when Freefall started. Close the "Freefall brain" window and this one, then
-echo start Freefall again.
+echo when Ocean started. Close the "Ocean brain" window and this one, then
+echo start Ocean again.
 goto keep_dry_run
 
 :keep_dry_run

@@ -1,7 +1,7 @@
 """Drive: the client's own-terminal refusal is feedback, not the end of the task.
 
 The Windows client refuses a Drive batch that would type into, click on or
-scroll over Freefall's own terminal, before anything is sent
+scroll over Ocean's own terminal, before anything is sent
 (`own_terminal: ...`, clients/windows/src/ownterm.rs). That one refusal is
 safe to recover from, so the planner gets a hint and another turn
 (MAX_RECOVERIES in a row at most). Every other Drive refusal still stops the
@@ -17,7 +17,7 @@ from brain_host import as_brain_host
 from test_background_recovery import planner, refuse
 from test_server import ack, client, send, until
 
-OWN = "own_terminal: Freefall's own terminal is in front or under the pointer; click the target app's window first"
+OWN = "own_terminal: Ocean's own terminal is in front or under the pointer; click the target app's window first"
 
 
 def test_own_terminal_is_the_one_drive_refusal_with_a_hint():

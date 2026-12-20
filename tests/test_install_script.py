@@ -71,10 +71,10 @@ def mac_release(tmp_path):
     (app / "MacOS").mkdir(parents=True)
     (app / "Info.plist").write_bytes(
         plistlib.dumps(
-            {"CFBundleIdentifier": "test.freefall.fake", "CFBundleExecutable": "Freefall", "CFBundleVersion": "9.9"}
+            {"CFBundleIdentifier": "test.freefall.fake", "CFBundleExecutable": "Ocean", "CFBundleVersion": "9.9"}
         )
     )
-    exe = app / "MacOS" / "Freefall"
+    exe = app / "MacOS" / "Ocean"
     exe.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     exe.chmod(0o755)
     release = tmp_path / "release"
@@ -87,7 +87,7 @@ def mac_release(tmp_path):
             "-srcfolder",
             str(src),
             "-volname",
-            "Freefall",
+            "Ocean",
             "-format",
             "UDZO",
             "-ov",
@@ -148,7 +148,7 @@ def test_good_hash_installs_the_app(tmp_path, mac_release):
     assert r.returncode == 0, r.stdout + r.stderr
     plist = dest / "Freefall.app" / "Contents" / "Info.plist"
     assert plistlib.loads(plist.read_bytes())["CFBundleVersion"] == "9.9"
-    assert os.access(dest / "Freefall.app" / "Contents" / "MacOS" / "Freefall", os.X_OK)
+    assert os.access(dest / "Freefall.app" / "Contents" / "MacOS" / "Ocean", os.X_OK)
     assert "Checksum OK" in r.stdout
     assert not (dest / ".Freefall.app.installing").exists()
     assert not mounted(tmp_path) and not leftovers(tmp_path)
@@ -227,7 +227,7 @@ def test_linux_other_arch_is_refused(tmp_path, linux_release):
 def test_windows_prints_the_msi_link(tmp_path, linux_release):
     r = run(tmp_path, linux_release, tmp_path / "x", FREEFALL_OS="MINGW64_NT-10.0")
     assert r.returncode == 0
-    assert linux_release.as_uri() + "/Freefall-windows-x64.msi" in r.stdout
+    assert linux_release.as_uri() + "/Ocean-windows-x64.msi" in r.stdout
     assert not (tmp_path / "x").exists()
 
 

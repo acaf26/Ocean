@@ -1,12 +1,12 @@
 <#
 .SYNOPSIS
-  Install Freefall with the built setup .exe, check what a user sees, then remove it.
+  Install Ocean with the built setup .exe, check what a user sees, then remove it.
 
 .DESCRIPTION
   For a throwaway Windows machine (the msi CI job), run as administrator,
   after check-msi.ps1 has removed its own install. It runs the setup
   silently and checks:
-  - Apps and features shows one Freefall entry (the setup's; the MSI's own
+  - Apps and features shows one Ocean entry (the setup's; the MSI's own
     entry is hidden), with its version;
   - the installed files and the Start menu entry are there, and the installed
     brain imports and has the model picker (freefall model);
@@ -15,7 +15,7 @@
   Both logs are written next to the setup.
 
 .EXAMPLE
-  pwsh clients/windows/packaging/check-setup.ps1 -Setup clients/windows/packaging/out/Freefall-0.3.0-x64-setup.exe
+  pwsh clients/windows/packaging/check-setup.ps1 -Setup clients/windows/packaging/out/Ocean-0.3.0-x64-setup.exe
 #>
 param(
   [Parameter(Mandatory = $true)] [string] $Setup,
@@ -28,22 +28,22 @@ Set-StrictMode -Version Latest
 
 $Setup = (Resolve-Path -LiteralPath $Setup).Path
 if (-not $Version) {
-  if ((Split-Path -Leaf $Setup) -notmatch '^Freefall-(\d+\.\d+\.\d+)-x64-setup\.exe$') { throw "pass -Version: no version in the file name $Setup" }
+  if ((Split-Path -Leaf $Setup) -notmatch '^Ocean-(\d+\.\d+\.\d+)-x64-setup\.exe$') { throw "pass -Version: no version in the file name $Setup" }
   $Version = $Matches[1]
 }
 $Logs = Split-Path -Parent $Setup
-$InstallDir = Join-Path $env:ProgramFiles "Freefall"
-$Shortcut = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Freefall.lnk"
+$InstallDir = Join-Path $env:ProgramFiles "Ocean"
+$Shortcut = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Ocean.lnk"
 $UninstallKeys = @(
   "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*",
   "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
 )
 
-# Every Freefall entry, and the ones Apps and features shows (an MSI inside a
+# Every Ocean entry, and the ones Apps and features shows (an MSI inside a
 # setup is registered with SystemComponent = 1, which hides it).
 function Get-AllEntries {
   @(Get-ItemProperty -Path $UninstallKeys -ErrorAction SilentlyContinue |
-    Where-Object { $_.PSObject.Properties["DisplayName"] -and $_.DisplayName -ceq "Freefall" })
+    Where-Object { $_.PSObject.Properties["DisplayName"] -and $_.DisplayName -ceq "Ocean" })
 }
 function Get-ShownEntries {
   @(Get-AllEntries | Where-Object { -not ($_.PSObject.Properties["SystemComponent"] -and $_.SystemComponent -eq 1) })
@@ -55,13 +55,13 @@ function Invoke-Setup([string[]] $Arguments) {
   if ($p.ExitCode -notin @(0, 3010, 1641)) { throw "setup $($Arguments -join ' ') exited with $($p.ExitCode)" }
 }
 
-if (Get-AllEntries) { throw "Freefall is already installed on this machine; this check needs a clean one" }
+if (Get-AllEntries) { throw "Ocean is already installed on this machine; this check needs a clean one" }
 
 Write-Host "install with the setup"
 Invoke-Setup @("/install", "/quiet", "/norestart", "/log", "`"$(Join-Path $Logs 'setup-install.log')`"")
 
 $Shown = @(Get-ShownEntries)
-if ($Shown.Count -ne 1) { throw "Apps and features: expected one Freefall entry, found $($Shown.Count)" }
+if ($Shown.Count -ne 1) { throw "Apps and features: expected one Ocean entry, found $($Shown.Count)" }
 $Entry = $Shown[0]
 if (-not "$($Entry.DisplayVersion)".StartsWith($Version)) { throw "Apps and features: version $($Entry.DisplayVersion), expected $Version" }
 Write-Host "Apps and features: $($Entry.DisplayName) $($Entry.DisplayVersion)"
@@ -114,7 +114,7 @@ Write-Host "API key settings: saved, listed and removed a key in Credential Mana
 
 Write-Host "uninstall with the setup"
 Invoke-Setup @("/uninstall", "/quiet", "/norestart", "/log", "`"$(Join-Path $Logs 'setup-uninstall.log')`"")
-if (Get-AllEntries) { throw "Freefall is still registered after the setup removed it" }
+if (Get-AllEntries) { throw "Ocean is still registered after the setup removed it" }
 if (Test-Path -LiteralPath $Shortcut) { throw "the Start menu entry is still there after uninstall" }
 if (Test-Path -LiteralPath $InstallDir) { throw "$InstallDir is still there after uninstall" }
 Write-Host "setup check: PASS"
