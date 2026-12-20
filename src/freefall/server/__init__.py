@@ -149,6 +149,10 @@ class Hub:
         if ws.request.path != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
+        # Keys pasted with `freefall keys` since the last task (winkeys.Saved).
+        saved = getattr(self.cfg, "saved_keys", None)
+        if saved is not None:
+            saved.apply()
         s = Session(self.pick.current() if self.pick else self.cfg, ws, task_ids=self.task_ids)
         try:
             async with asyncio.timeout(10):

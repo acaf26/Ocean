@@ -1410,6 +1410,7 @@ def cmd_model(args, ask=input) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     _fill_user_env_keys(base)
+    _saved_keys(base).apply()
     launch = model_pick.launch_named()
     cfg = model_pick.Watcher(base, launch).current()
     action = args.action or "pick"
@@ -1468,6 +1469,141 @@ def cmd_model(args, ask=input) -> int:
     print(f"Model: {spec}. {where}")
     print("The next task uses it. Earlier tasks in this Freefall window stay as context for the new model.")
     return 0
+
+
+# ------------------------------------------------------------------------ keys
+def _key_rows(backend, environ) -> list[tuple[str, str, str]]:
+    """(provider, variable, state in plain words) for the settings screen."""
+    rows = []
+    for name, env in winkeys_providers():
+        try:
+            saved = bool(backend.read(env))
+        except Exception as exc:
+            rows.append((name, env, f"cannot be read: {exc}"))
+            continue
+        if saved:
+            state = "saved"
+        elif environ.get(env):
+            state = f"not saved here; {env} from the environment is used"
+        else:
+            state = "not saved"
+        rows.append((name, env, state))
+    return rows
+
+
+def winkeys_providers():
+    from .winkeys import PROVIDERS
+
+    return PROVIDERS
+
+
+def _key_provider(answer: str):
+    """The (name, variable) a number, provider name or variable names."""
+    answer = (answer or "").strip()
+    rows = winkeys_providers()
+    if answer.isdigit():
+        n = int(answer)
+        return rows[n - 1] if 1 <= n <= len(rows) else None
+    for name, env in rows:
+        if answer.lower() in (name.lower(), env.lower()):
+            return name, env
+    return None
+
+
+def cmd_keys(args, ask=input, secret=None, backend=None, environ=None) -> int:
+    """The settings screen for API keys of the Windows launcher: paste, replace
+    or remove the key of each hosted provider. Saved in Windows Credential
+    Manager (winkeys.py), never in a file, and never printed."""
+    import getpass
+
+    from . import winkeys
+
+    environ = os.environ if environ is None else environ
+    secret = getpass.getpass if secret is None else secret
+    if backend is None:
+        try:
+            backend = winkeys.store()
+        except Exception as exc:
+            print(f"error: Windows Credential Manager is not available: {exc}", file=sys.stderr)
+            return 1
+    if backend is None:
+        print(
+            "error: freefall keys saves keys in Windows Credential Manager, so it works on Windows only. "
+            "Here, set the key in the environment, for example: export OPENROUTER_API_KEY=...",
+            file=sys.stderr,
+        )
+        return 1
+
+    def show() -> None:
+        print("API keys. Saved in Windows Credential Manager for your Windows account, on this computer")
+        print("only. A saved key is never shown again and wins over an environment variable.")
+        print()
+        for i, (name, _env, state) in enumerate(_key_rows(backend, environ), 1):
+            print(f"  {i}  {name:<11} {state}")
+        print()
+
+    def save(name: str, env: str, value: str | None = None) -> int:
+        try:
+            if value is None:
+                value = secret(f"Paste the {name} API key and press Enter (it stays hidden; Enter alone cancels): ")
+            if not (value or "").strip():
+                print("Nothing changed.")
+                return 0
+            value = winkeys.clean(value)
+            backend.write(env, value)
+        except (EOFError, KeyboardInterrupt):
+            print("\nNothing changed.")
+            return 0
+        except winkeys.KeyStoreError as exc:
+            print(f"error: {exc}. Nothing changed.", file=sys.stderr)
+            return 1
+        print(f"{name} key saved ({len(value)} characters). The next task can use it.")
+        return 0
+
+    def remove(name: str, env: str) -> int:
+        try:
+            gone = backend.delete(env)
+        except winkeys.KeyStoreError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(f"{name} key removed." if gone else f"No {name} key was saved.")
+        if environ.get(env) and gone:
+            print(f"{env} is still set in the environment and is used instead.")
+        return 0
+
+    action = args.action or "screen"
+    if action == "list":
+        show()
+        return 0
+    if action in ("set", "delete"):
+        found = _key_provider(args.provider or "")
+        if found is None:
+            names = ", ".join(name.lower() for name, _ in winkeys_providers())
+            print(f"error: freefall keys {action} needs a provider: {names}", file=sys.stderr)
+            return 2
+        if action == "delete":
+            return remove(*found)
+        # Not a terminal (a script): the key is the first line of stdin.
+        piped = None if sys.stdin is None or sys.stdin.isatty() else sys.stdin.readline()
+        return save(*found, value=piped)
+    while True:
+        show()
+        try:
+            answer = ask("Number to paste or replace a key, d and a number to remove one (Enter goes back): ")
+        except (EOFError, KeyboardInterrupt):
+            return 0
+        answer = (answer or "").strip()
+        if not answer:
+            return 0
+        deleting = answer[:1].lower() == "d" and _key_provider(answer[1:]) is not None
+        found = _key_provider(answer[1:] if deleting else answer)
+        if found is None:
+            print("Type a number from the list.")
+        elif deleting:
+            remove(*found)
+        else:
+            save(*found)
+        print()
 
 
 # ---------------------------------------------------------------------- models
@@ -1594,6 +1730,14 @@ def build_parser() -> argparse.ArgumentParser:
     mp.add_argument("spec", nargs="?", help="with set: service:model, or a number from the list")
     mp.add_argument("--config", help="TOML config path")
     mp.set_defaults(func=cmd_model)
+
+    kp = sub.add_parser(
+        "keys",
+        help="Windows: paste, replace or remove the API key of each hosted provider (kept in Credential Manager)",
+    )
+    kp.add_argument("action", nargs="?", choices=["screen", "list", "set", "delete"])
+    kp.add_argument("provider", nargs="?", help="with set or delete: openrouter, openai, anthropic, gemini, deepseek")
+    kp.set_defaults(func=cmd_keys)
 
     rp = sub.add_parser("replay", help="print a recorded run (JSONL) with its timing table")
     rp.add_argument("run", nargs="?", default="runs", help="run file or runs/ directory (latest)")
@@ -1794,9 +1938,26 @@ def _fill_user_env_keys(cfg: Config, read=None) -> list[str]:
     return fill_keys(key_names(cfg.key_envs), read=read)
 
 
-def serve_notes(cfg: Config, from_user_env: list[str] | tuple[str, ...] = ()) -> list[str]:
+def _saved_keys(cfg: Config, backend=None):
+    """The keys saved with `freefall keys` (winkeys.py), put into this
+    process's environment: a saved key wins over the same variable. Returns
+    the winkeys.Saved, to ask again later; its apply() gives names, never a
+    value."""
+    from .winenv import key_names
+    from .winkeys import PROVIDERS, Saved
+
+    names = [env for _, env in PROVIDERS] + key_names(cfg.key_envs)
+    return Saved(names, backend)
+
+
+def serve_notes(
+    cfg: Config,
+    from_user_env: list[str] | tuple[str, ...] = (),
+    from_saved: list[str] | tuple[str, ...] = (),
+) -> list[str]:
     """Adjust cfg for an unattended brain and say what changed, in plain words.
-    `from_user_env`: key variables filled from the Windows user environment."""
+    `from_user_env`: key variables filled from the Windows user environment.
+    `from_saved`: key variables that hold a key saved with `freefall keys`."""
     notes = list(cfg.kept_local)  # public #1220, applied by load_config
     if not _vendor_has_key(cfg, cfg.decider):
         notes.append(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
@@ -1830,8 +1991,9 @@ def serve_notes(cfg: Config, from_user_env: list[str] | tuple[str, ...] = ()) ->
             )
         elif sys.platform == "win32":
             notes.append(
-                f"model {cfg.provider} needs {env}, which is not set. Tasks will fail until you add "
-                f"{env} to your user environment variables and restart Freefall, or pick another model."
+                f"model {cfg.provider} needs {env}, which is not set. Tasks will fail until you type keys "
+                f"in the Freefall window and paste it (or add {env} to your user environment variables "
+                "and restart Freefall), or pick another model."
             )
         else:
             note = (
@@ -1846,6 +2008,8 @@ def serve_notes(cfg: Config, from_user_env: list[str] | tuple[str, ...] = ()) ->
         supplied = set(filter(None, (from_app or "").split(",")))
         if src in supplied:
             where = "from Freefall.app (Keychain)"
+        elif src in from_saved:
+            where = "saved with freefall keys (Windows Credential Manager)"
         elif src in from_user_env:
             where = "from your Windows user environment variables"
         else:
@@ -1912,6 +2076,9 @@ def cmd_serve(args):
     cfg = _config_from_args(args)
     # Windows: keys set at User scope after login (setx) reach this brain too.
     from_user_env = _fill_user_env_keys(cfg)
+    # Keys pasted in the launcher's settings (freefall keys) win over those.
+    saved_keys = _saved_keys(cfg)
+    from_saved = saved_keys.apply()
     if getattr(args, "runs_dir", None):
         cfg.log_sessions = True
     if getattr(args, "only_named_hosted", False):
@@ -1937,11 +2104,14 @@ def cmd_serve(args):
     # (a checker or speech-to-text without its key) is the brain's own.
     own, cfg.provider = cfg.provider, planner
     try:
-        notes = serve_notes(cfg, from_user_env)
+        notes = serve_notes(cfg, from_user_env, from_saved)
     finally:
         cfg.provider = own
     picked.refresh()
     cfg.picked = picked
+    cfg.saved_keys = saved_keys
+    if saved_keys.problem:
+        print(f"note: {saved_keys.problem}", flush=True)
     cfg.keep_conversation = bool(getattr(args, "keep_conversation", False))
     for note in notes:
         print(f"note: {note}", flush=True)

@@ -7,6 +7,9 @@ rem experimental, after typing drive in this window; never saved).
 rem Typing model picks the model (freefall model, run by the bundled Python):
 rem the next task uses it, and the brain keeps the earlier tasks of this
 rem window as context for it (serve --keep-conversation).
+rem Typing keys (or settings) opens the API key settings (freefall keys): each
+rem hosted provider's key is pasted there and kept in Windows Credential
+rem Manager; the brain reads it when the next task starts.
 rem No program of its own: cmd.exe runs this, and the brain runs through
 rem freefall-brain.cmd (python.exe -I -B).
 setlocal EnableExtensions DisableDelayedExpansion
@@ -117,11 +120,11 @@ set "APP="
 
 :ask_mode
 if "%MODE%"=="background" goto ask_mode_app
-echo Mode: %MODE%. Type mode to change it, model to pick the model.
+echo Mode: %MODE%. Type mode to change it, model to pick the model, keys for API keys.
 goto ask
 :ask_mode_app
 setlocal EnableDelayedExpansion
-echo Mode: background, only in !APP!. Type mode to change it, model to pick the model.
+echo Mode: background, only in !APP!. Type mode to change it, model to pick the model, keys for API keys.
 endlocal
 
 :ask
@@ -134,6 +137,8 @@ setlocal EnableDelayedExpansion
 set "TASK=!TASK:"=!"
 if /i "!TASK!"=="mode" goto mode_typed
 if /i "!TASK!"=="model" goto model_typed
+if /i "!TASK!"=="keys" goto keys_typed
+if /i "!TASK!"=="settings" goto keys_typed
 if "!MODE!"=="background" goto run_background
 if "!MODE!"=="drive" goto run_drive
 "!CLIENT!" --seconds 300 --text "!TASK!"
@@ -160,8 +165,19 @@ echo.
 echo.
 goto ask_mode
 
+:keys_typed
+endlocal
+rem The API key settings: paste, replace or remove the key of OpenRouter,
+rem OpenAI, Anthropic, Gemini and DeepSeek. Windows Credential Manager keeps
+rem them for this Windows account; the screen never shows a saved key.
+if not exist "%PYTHON%" goto no_picker
+echo.
+"%PYTHON%" -I -B -m freefall.cli keys
+echo.
+goto ask_mode
+
 :no_picker
-echo The model picker needs the bundled Python, which is missing:
+echo The model picker and the API key settings need the bundled Python, which is missing:
 echo   "%PYTHON%"
 echo Reinstall Freefall to put it back.
 echo.

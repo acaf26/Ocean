@@ -258,7 +258,13 @@ def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run_by_default
     assert 'set "PYTHON=%HERE%brain\\python\\python.exe"' in body
     assert 'if not exist "%PYTHON%" goto no_picker' in body
     assert 'start "Freefall brain" /min "%HERE%freefall-brain.cmd" --only-named-hosted --keep-conversation' in body
-    assert START.count("model to pick the model.") == 2, "both mode lines say how to change the model"
+    assert START.count("model to pick the model, keys for API keys.") == 2, "both mode lines say both"
+    # Typing keys (or settings) opens the API key settings (`freefall keys`):
+    # keys are pasted there and kept in Credential Manager, so no setx and
+    # no restart.
+    assert 'if /i "!TASK!"=="keys" goto keys_typed' in body
+    assert 'if /i "!TASK!"=="settings" goto keys_typed' in body
+    assert '"%PYTHON%" -I -B -m freefall.cli keys' in body
     # Typing mode opens the picker; an empty or unknown answer keeps dry-run.
     assert 'if /i "!TASK!"=="mode" goto mode_typed' in body
     assert "goto keep_dry_run" in body and 'set "N=1"' in body

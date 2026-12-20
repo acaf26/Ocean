@@ -154,7 +154,8 @@ this computer can use now, one numbered row each, with who gets the screen:
 
 - a hosted service appears when its key is set (`OPENROUTER_API_KEY`,
   `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
-  `DEEPSEEK_API_KEY`; the user environment variables count), with the model
+  `DEEPSEEK_API_KEY`; a key saved with `keys` and the user environment
+  variables count), with the model
   the benchmark picked for it;
 - every model pulled in Ollama on this computer, for example
   `ollama:gemma4:e4b`. Ollama says whether a model takes images
@@ -263,6 +264,18 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   If the first launch's brain window was closed, `freefall-windows` starts
   its own brain with a fresh token.
 
+- **API key settings.** Type `keys` (or `settings`) at the Start menu
+  window's task prompt, or run `freefall keys` with the bundled brain. It
+  lists OpenRouter, OpenAI, Anthropic, Gemini and DeepSeek; pick a number and
+  paste the key (hidden), `d` and a number removes one. Each key is a generic
+  credential of your Windows account in Credential Manager
+  (`Freefall:OPENROUTER_API_KEY` and so on; Windows encrypts it with your
+  logon secret, DPAPI), never a file, and is never printed. A saved key wins
+  over the same environment variable; the environment stays the fallback for
+  a provider with no saved key. The brain reads the saved keys again when a
+  task starts, so there is nothing to restart. `freefall keys set <provider>`
+  takes the key from piped stdin, `freefall keys delete <provider>` removes
+  it, and `FREEFALL_NO_SAVED_KEYS=1` turns reading them off.
 - **Keys and hosted services.** The brain the client or the Start menu entry
   starts keeps the keys set in the shell (that is where the planner's key
   lives on Windows). A key variable the brain's process lacks is read from

@@ -91,6 +91,27 @@ try {
   Remove-Item -Recurse -Force -LiteralPath $Data -ErrorAction SilentlyContinue
 }
 
+# The API key settings: a made-up key goes into Windows Credential Manager
+# through the installed brain, shows as saved (never as its value), and is
+# removed again. This is the only place the real store is exercised.
+$Dummy = "check-setup-not-a-real-key-0123456789"
+"$Dummy" | & $Python -I -B -m freefall.cli keys set deepseek
+if ($LASTEXITCODE -ne 0) { throw "freefall keys set deepseek exited $LASTEXITCODE" }
+try {
+  $Keys = (& $Python -I -B -m freefall.cli keys list) -join "`n"
+  if ($LASTEXITCODE -ne 0) { throw "freefall keys list exited $LASTEXITCODE" }
+  if (-not ($Keys -match "DeepSeek\s+saved")) { throw "freefall keys list does not show the saved key: $Keys" }
+  if ($Keys.Contains($Dummy)) { throw "freefall keys list printed the key" }
+  $Read = & $Python -I -B -c "from freefall import winkeys; print(winkeys.store().read('DEEPSEEK_API_KEY') == '$Dummy')"
+  if ("$Read".Trim() -ne "True") { throw "the key read back from Credential Manager is not the one saved" }
+} finally {
+  & $Python -I -B -m freefall.cli keys delete deepseek
+}
+if ($LASTEXITCODE -ne 0) { throw "freefall keys delete deepseek exited $LASTEXITCODE" }
+$Keys = (& $Python -I -B -m freefall.cli keys list) -join "`n"
+if ($Keys -match "DeepSeek\s+saved") { throw "the key is still saved after freefall keys delete" }
+Write-Host "API key settings: saved, listed and removed a key in Credential Manager"
+
 Write-Host "uninstall with the setup"
 Invoke-Setup @("/uninstall", "/quiet", "/norestart", "/log", "`"$(Join-Path $Logs 'setup-uninstall.log')`"")
 if (Get-AllEntries) { throw "Freefall is still registered after the setup removed it" }
