@@ -6,6 +6,13 @@
   </picture>
 </h1>
 
+> **This copy is a Windows build of [Freefall](https://github.com/walidboulanouar/freefall) (MIT).**
+> It adds Drive mode on Windows from [partham20's fork](https://github.com/partham20/freefall), a model
+> picker (hosted models and local ones through Ollama, changed between tasks with the conversation kept),
+> and a setup `.exe`. Download `Freefall-windows-x64-setup.exe` from this repository's Releases.
+> Install and test guide (Hebrew): [docs/windows/INSTALL.he.md](docs/windows/INSTALL.he.md).
+> The rest of this page is upstream's README; its download links and badges point at the upstream project.
+
 <p align="center">
   <a href="https://github.com/walidboulanouar/freefall/actions/workflows/ci.yml"><img src="https://github.com/walidboulanouar/freefall/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
