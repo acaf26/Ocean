@@ -16,6 +16,8 @@
      the brain built offline from this checkout, by a host Python of the same
      minor version (the embeddable one has no pip).
   4. WiX Toolset 5 (pinned) builds out\Freefall-<version>-x64.msi.
+  5. The same WiX wraps that MSI in out\Freefall-<version>-x64-setup.exe
+     (FreefallSetup.wxs), the one file a user downloads and runs.
 
   It builds a file. It does not sign, upload or publish anything. It prints
   the shipped executables, DLLs and .pyd files that are not signed (the
@@ -312,3 +314,24 @@ $Hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Msi).Hash
 Write-Host "built $Msi"
 Write-Host "sha256 $Hash"
 Write-Host "Not signed and not published. Install for a test with: msiexec /i `"$Msi`""
+
+# The setup .exe: a WiX Burn bundle around the MSI above (FreefallSetup.wxs),
+# one file to download and run. Its bootstrapper extension is pinned to the
+# WiX version like the UI extension.
+Write-Host "setup .exe (WiX $WixVersion bundle)"
+$Setup = Join-Path $Out "Freefall-$Version-x64-setup.exe"
+$BalExt = "WixToolset.BootstrapperApplications.wixext/$WixVersion"
+Push-Location -LiteralPath $Out
+try {
+  & $Wix extension add $BalExt
+  if ($LASTEXITCODE -ne 0) { throw "cannot add $BalExt" }
+  & $Wix build (Join-Path $Here "FreefallSetup.wxs") -arch x64 -ext $BalExt `
+    -d "Version=$Version" -d "Msi=$Msi" -d "LicenseRtf=$LicenseRtf" -o $Setup
+  if ($LASTEXITCODE -ne 0) { throw "wix build of the setup failed" }
+} finally {
+  Pop-Location
+}
+$SetupHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Setup).Hash
+Write-Host "built $Setup"
+Write-Host "sha256 $SetupHash"
+Write-Host "Not signed and not published. Run it to install: `"$Setup`""

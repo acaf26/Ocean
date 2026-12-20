@@ -1,0 +1,32 @@
+<!--
+  Freefall-<version>-x64-setup.exe: one file to download and run. A WiX Burn
+  bundle around the MSI that Freefall.wxs builds: it shows the license and
+  the progress, asks Windows for administrator rights once, installs the MSI
+  and lists one "Freefall" entry in Apps and features, which removes both.
+  Nothing else is in it and nothing is downloaded while it runs.
+
+  Built by build-msi.ps1 right after the MSI (WiX Toolset 5 and its
+  bootstrapper extension, pinned to the WiX version). Not signed: Windows
+  SmartScreen says "unknown publisher" the first time.
+
+  A new UpgradeCode of its own (never the MSI's): a newer setup replaces an
+  older one; the MSI inside keeps its own upgrade code, so the setup also
+  replaces a Freefall installed from the bare MSI.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
+  <Bundle
+      Name="Freefall"
+      Manufacturer="Freefall"
+      Version="$(var.Version)"
+      UpgradeCode="B7E0C6D2-5A4F-4B0E-9C3A-2F1D8E6A7B45"
+      AboutUrl="https://github.com/walidboulanouar/freefall"
+      HelpUrl="https://github.com/walidboulanouar/freefall/issues">
+    <BootstrapperApplication>
+      <bal:WixStandardBootstrapperApplication LicenseFile="$(var.LicenseRtf)" Theme="rtfLicense" />
+    </BootstrapperApplication>
+    <Chain>
+      <MsiPackage SourceFile="$(var.Msi)" />
+    </Chain>
+  </Bundle>
+</Wix>

@@ -1,0 +1,99 @@
+<#
+.SYNOPSIS
+  Install Freefall with the built setup .exe, check what a user sees, then remove it.
+
+.DESCRIPTION
+  For a throwaway Windows machine (the msi CI job), run as administrator,
+  after check-msi.ps1 has removed its own install. It runs the setup
+  silently and checks:
+  - Apps and features shows one Freefall entry (the setup's; the MSI's own
+    entry is hidden), with its version;
+  - the installed files and the Start menu entry are there, and the installed
+    brain imports and has the model picker (freefall model);
+  - removing it with the setup takes away the entry, the Start menu entry
+    and the folder.
+  Both logs are written next to the setup.
+
+.EXAMPLE
+  pwsh clients/windows/packaging/check-setup.ps1 -Setup clients/windows/packaging/out/Freefall-0.3.0-x64-setup.exe
+#>
+param(
+  [Parameter(Mandatory = $true)] [string] $Setup,
+  # Default: the version in the file name build-msi.ps1 gives it.
+  [string] $Version = ""
+)
+
+$ErrorActionPreference = "Stop"
+Set-StrictMode -Version Latest
+
+$Setup = (Resolve-Path -LiteralPath $Setup).Path
+if (-not $Version) {
+  if ((Split-Path -Leaf $Setup) -notmatch '^Freefall-(\d+\.\d+\.\d+)-x64-setup\.exe$') { throw "pass -Version: no version in the file name $Setup" }
+  $Version = $Matches[1]
+}
+$Logs = Split-Path -Parent $Setup
+$InstallDir = Join-Path $env:ProgramFiles "Freefall"
+$Shortcut = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Freefall.lnk"
+$UninstallKeys = @(
+  "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*",
+  "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+)
+
+# Every Freefall entry, and the ones Apps and features shows (an MSI inside a
+# setup is registered with SystemComponent = 1, which hides it).
+function Get-AllEntries {
+  @(Get-ItemProperty -Path $UninstallKeys -ErrorAction SilentlyContinue |
+    Where-Object { $_.PSObject.Properties["DisplayName"] -and $_.DisplayName -ceq "Freefall" })
+}
+function Get-ShownEntries {
+  @(Get-AllEntries | Where-Object { -not ($_.PSObject.Properties["SystemComponent"] -and $_.SystemComponent -eq 1) })
+}
+
+function Invoke-Setup([string[]] $Arguments) {
+  $p = Start-Process -FilePath $Setup -ArgumentList $Arguments -Wait -PassThru
+  # 3010: done, a restart is needed to finish; 1641: done, a restart was started.
+  if ($p.ExitCode -notin @(0, 3010, 1641)) { throw "setup $($Arguments -join ' ') exited with $($p.ExitCode)" }
+}
+
+if (Get-AllEntries) { throw "Freefall is already installed on this machine; this check needs a clean one" }
+
+Write-Host "install with the setup"
+Invoke-Setup @("/install", "/quiet", "/norestart", "/log", "`"$(Join-Path $Logs 'setup-install.log')`"")
+
+$Shown = @(Get-ShownEntries)
+if ($Shown.Count -ne 1) { throw "Apps and features: expected one Freefall entry, found $($Shown.Count)" }
+$Entry = $Shown[0]
+if (-not "$($Entry.DisplayVersion)".StartsWith($Version)) { throw "Apps and features: version $($Entry.DisplayVersion), expected $Version" }
+Write-Host "Apps and features: $($Entry.DisplayName) $($Entry.DisplayVersion)"
+
+foreach ($f in @("freefall.cmd", "freefall-brain.cmd", "bin\freefall-brain.cmd", "bin\freefall-windows.exe", "brain\python\python.exe", "LICENSE.txt")) {
+  if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $f))) { throw "not installed: $f" }
+}
+if (-not (Test-Path -LiteralPath $Shortcut)) { throw "no Start menu entry at $Shortcut" }
+
+# The installed brain has the model picker. The list needs no network: with
+# no key and no Ollama it still names the demo model and what is missing.
+$Python = Join-Path $InstallDir "brain\python\python.exe"
+$Data = Join-Path $Logs "check-setup-data"
+$OldData = $env:FREEFALL_DATA_DIR
+$env:FREEFALL_DATA_DIR = $Data
+try {
+  $List = & $Python -I -B -m freefall.cli model list
+  if ($LASTEXITCODE -ne 0) { throw "the installed brain has no model picker (freefall model list exited $LASTEXITCODE)" }
+  if (-not ($List -match "fake:demo")) { throw "freefall model list did not list the demo model: $List" }
+  & $Python -I -B -m freefall.cli model set fake:demo
+  if ($LASTEXITCODE -ne 0) { throw "freefall model set fake:demo exited $LASTEXITCODE" }
+  $Now = & $Python -I -B -m freefall.cli model show
+  if ("$Now".Trim() -ne "fake:demo") { throw "freefall model show says '$Now' after picking fake:demo" }
+  Write-Host "model picker: picked and read back fake:demo"
+} finally {
+  $env:FREEFALL_DATA_DIR = $OldData
+  Remove-Item -Recurse -Force -LiteralPath $Data -ErrorAction SilentlyContinue
+}
+
+Write-Host "uninstall with the setup"
+Invoke-Setup @("/uninstall", "/quiet", "/norestart", "/log", "`"$(Join-Path $Logs 'setup-uninstall.log')`"")
+if (Get-AllEntries) { throw "Freefall is still registered after the setup removed it" }
+if (Test-Path -LiteralPath $Shortcut) { throw "the Start menu entry is still there after uninstall" }
+if (Test-Path -LiteralPath $InstallDir) { throw "$InstallDir is still there after uninstall" }
+Write-Host "setup check: PASS"

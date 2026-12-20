@@ -1,0 +1,143 @@
+# The Windows download: Freefall-windows-x64-setup.exe (and the MSI inside it).
+#
+# Run by hand (Actions > Windows installer > Run workflow) to build and test
+# the installer without publishing: the files stay as workflow artifacts.
+# On a windows-v<version> tag (version = pyproject.toml's), the same build
+# also becomes a GitHub release marked as a pre-release, so the setup can be
+# downloaded from the repository's Releases page on any PC.
+#
+# Each run builds on a clean windows-latest machine, then installs, checks
+# and removes Freefall twice there: once from the MSI (check-msi.ps1) and
+# once from the setup .exe (check-setup.ps1). Nothing is signed: Windows
+# SmartScreen says "unknown publisher" the first time the setup runs.
+name: Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["windows-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RUST_TOOLCHAIN: "1.98.1"
+
+jobs:
+  build:
+    name: build and check
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Rust toolchain (pinned)
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+      # The version is the tree's (pyproject.toml). A tag must name it.
+      - name: Version
+        id: version
+        shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $version = python -I -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') { throw "no MAJOR.MINOR.PATCH version in pyproject.toml" }
+          if ($env:REF_TYPE -eq "tag" -and $env:REF_NAME -ne "windows-v$version") {
+            throw "tag $env:REF_NAME does not match pyproject.toml (windows-v$version)"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Build the MSI and the setup .exe
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: clients/windows/packaging/build-msi.ps1 -HostPython python -Version $env:VERSION
+      - name: Install, check and remove the MSI
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $msi = "clients/windows/packaging/out/Freefall-$env:VERSION-x64.msi"
+          python -I scripts/ci/check_msi.py tables $msi
+          if ($LASTEXITCODE -ne 0) { throw "the MSI is incomplete (see above)" }
+          clients/windows/packaging/check-msi.ps1 -Msi $msi -Version $env:VERSION
+      - name: Install, check and remove with the setup .exe
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: clients/windows/packaging/check-setup.ps1 -Setup "clients/windows/packaging/out/Freefall-$env:VERSION-x64-setup.exe" -Version $env:VERSION
+      - name: Keep the install logs when a check fails
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: windows-install-logs
+          path: clients/windows/packaging/out/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Name the downloads and list their SHA-256
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "clients/windows/packaging/out/Freefall-$env:VERSION-x64-setup.exe" dist/Freefall-windows-x64-setup.exe
+          Copy-Item "clients/windows/packaging/out/Freefall-$env:VERSION-x64.msi" dist/Freefall-windows-x64.msi
+          $lines = Get-ChildItem dist | Sort-Object Name | ForEach-Object {
+            (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLower() + "  " + $_.Name
+          }
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path dist) "SHA256SUMS"), (($lines -join "`n") + "`n"))
+          $lines | ForEach-Object { $_ >> $env:GITHUB_STEP_SUMMARY }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: Freefall-windows-x64
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write  # the release and its files
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: Freefall-windows-x64
+          path: dist
+      - name: The files match their SHA-256
+        working-directory: dist
+        run: sha256sum --check SHA256SUMS
+      # A pre-release: Drive mode has not run on a physical PC yet. A release
+      # that already exists for the tag is never changed.
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::a release for $TAG already exists; not changing it"
+            exit 1
+          fi
+          gh release create "$TAG" dist/Freefall-windows-x64-setup.exe dist/Freefall-windows-x64.msi dist/SHA256SUMS \
+            --verify-tag --prerelease --title "Freefall for Windows $VERSION" \
+            --notes-file docs/windows/RELEASE-NOTES.md

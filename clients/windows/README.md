@@ -145,6 +145,48 @@ showing the largest part of the app's topmost visible window. It stays on
 that monitor for the session. If you move the app to another monitor, start
 a new session there.
 
+## Picking the model
+
+The Start menu window takes `model` at the task prompt (and `freefall model`
+does the same from the bundled brain:
+`brain\python\python.exe -I -B -m freefall.cli model`). It lists the models
+this computer can use now, one numbered row each, with who gets the screen:
+
+- a hosted service appears when its key is set (`OPENROUTER_API_KEY`,
+  `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
+  `DEEPSEEK_API_KEY`; the user environment variables count), with the model
+  the benchmark picked for it;
+- every model pulled in Ollama on this computer, for example
+  `ollama:gemma4:e4b`. Ollama says whether a model takes images
+  (`capabilities`); one that does not cannot be picked, because it cannot
+  see the screen;
+- `fake:demo`, and any `service:model` typed in full.
+
+The choice is saved in `model-pick.json` in the data folder (`~\.freefall`).
+A running brain reads it when a session starts, and every task is a session,
+so the next task uses the new model; a task that is running keeps the one it
+started with. The client then names the new recipients and asks before the
+first frame, as it does whenever they change. A pick that stopped working
+(its key is gone) is not used, and the brain's window says so. A planner
+named for the launch (`--provider`, `FREEFALL_PROVIDER`) wins over the pick;
+`freefall model reset` removes it. Picking a model on this computer keeps
+the safety check and speech-to-text you did not name on it too; picking a
+hosted one never turns a hosted safety checker on.
+
+**The conversation follows the model.** The Start menu entry starts its
+brain with `--keep-conversation`: the brain keeps the last six tasks of the
+Freefall that started it (the request and how it ended, per mode, for 30
+minutes, in memory only) and gives them to the planner of the next task as
+untrusted context, the same rows the Mac app's Memory keeps within one
+session. So "do that again" works after a model change. A `freefall-windows`
+run from a terminal starts and stops its own brain: it uses the picked model
+and keeps no conversation.
+
+Not measured: no local model has been benchmarked on Windows
+(`model_picks.json` has no Ollama row), and none has run on a physical PC.
+A model on the CPU can take minutes per step; the Start menu entry gives
+every task five minutes (`--seconds 300`).
+
 ## Tests
 
 ```
@@ -334,7 +376,24 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   and the build fails if any staged file still names the checkout, the stage
   folder or the cargo home.
 
-It builds a file; it does not sign, upload or publish. The `msi` CI job runs it
+- **A setup .exe.** After the MSI, the build wraps it in
+  `Freefall-<version>-x64-setup.exe` (`FreefallSetup.wxs`, a WiX Burn bundle
+  with the bootstrapper extension pinned to the WiX version): one file to
+  download and run, with the license and progress pages, one elevation
+  prompt and one Apps and features entry that removes both. It carries
+  nothing but the MSI and downloads nothing. `check-setup.ps1` installs it
+  silently on the runner, checks the entry, the files, the Start menu entry
+  and the installed brain's model picker, removes it and checks that
+  nothing is left. Unsigned, like the MSI: SmartScreen says "unknown
+  publisher" the first time, and Smart App Control may block it.
+- **The download.** `.github/workflows/windows-installer.yml` ("Windows
+  installer") builds and checks both files when run by hand and keeps them
+  as artifacts; on a `windows-v<version>` tag it also publishes
+  `Freefall-windows-x64-setup.exe`, `Freefall-windows-x64.msi` and
+  `SHA256SUMS` as a pre-release. Install and test guide (Hebrew):
+  `docs/windows/INSTALL.he.md`.
+
+It builds files; it does not sign, upload or publish. The `msi` CI job runs it
 on every pull request, with Python 3.13 as the host.
 
 ```

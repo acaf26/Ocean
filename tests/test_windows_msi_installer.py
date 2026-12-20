@@ -221,12 +221,14 @@ def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run_by_default
     assert 'start "Freefall brain" /min "%HERE%freefall-brain.cmd" --only-named-hosted' in body
     # A typed task stays text: delayed expansion, quotes dropped, one argument.
     assert "setlocal EnableDelayedExpansion" in body and 'set "TASK=!TASK:"=!"' in body
-    assert '"!CLIENT!" --text "!TASK!"' in body
+    assert '"!CLIENT!" --seconds 300 --text "!TASK!"' in body
     # Dry-run is the default and its line names no mode (the client's default).
     assert 'set "MODE=dry-run"' in body
     runs = [ln for ln in lines if ln.startswith('"!CLIENT!"')]
+    # Every mode gets the long limit: a model on this computer can take
+    # minutes for one step.
     assert runs == [
-        '"!CLIENT!" --text "!TASK!"',
+        '"!CLIENT!" --seconds 300 --text "!TASK!"',
         '"!CLIENT!" --mode background --private "!APP!" --seconds 300 --text "!TASK!"',
         '"!CLIENT!" --mode drive --drive-consent --seconds 300 --text "!TASK!"',
     ], runs
@@ -247,6 +249,16 @@ def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run_by_default
     assert 'set "MODE=drive"' in body and body.index('if not "%OK%"=="1" goto keep_dry_run') < body.index(
         'set "MODE=drive"'
     )
+    # Typing model opens the model picker (the bundled brain's `freefall
+    # model`, isolated like the brain itself). It saves the choice; the
+    # brain, started with --keep-conversation, uses it for the next task and
+    # keeps the earlier tasks of this window as its context.
+    assert 'if /i "!TASK!"=="model" goto model_typed' in body
+    assert '"%PYTHON%" -I -B -m freefall.cli model' in body
+    assert 'set "PYTHON=%HERE%brain\\python\\python.exe"' in body
+    assert 'if not exist "%PYTHON%" goto no_picker' in body
+    assert 'start "Freefall brain" /min "%HERE%freefall-brain.cmd" --only-named-hosted --keep-conversation' in body
+    assert START.count("model to pick the model.") == 2, "both mode lines say how to change the model"
     # Typing mode opens the picker; an empty or unknown answer keeps dry-run.
     assert 'if /i "!TASK!"=="mode" goto mode_typed' in body
     assert "goto keep_dry_run" in body and 'set "N=1"' in body
@@ -400,3 +412,39 @@ def test_the_lock_tool_reads_and_writes_utf8():
     assert len(calls) >= 8
     for call in calls:
         assert 'encoding="utf-8"' in call, call
+
+
+def test_the_setup_exe_wraps_the_msi_and_is_checked_like_it():
+    here = ROOT / "clients/windows/packaging"
+    bundle = (here / "FreefallSetup.wxs").read_text(encoding="utf-8")
+    check = (here / "check-setup.ps1").read_text(encoding="utf-8")
+    # One package, the MSI the same build made; an upgrade code of its own.
+    assert bundle.count("<MsiPackage ") == 1 and 'SourceFile="$(var.Msi)"' in bundle
+    code = re.search(r'UpgradeCode="([0-9A-F-]{36})"', bundle).group(1)
+    assert code not in WXS_TEXT, "the setup never reuses the MSI's upgrade code"
+    assert 'Theme="rtfLicense"' in bundle and 'LicenseFile="$(var.LicenseRtf)"' in bundle
+    assert "ExePackage" not in bundle and "DownloadUrl" not in bundle, "nothing else ships or is downloaded"
+    # Built right after the MSI, with the extension pinned to the WiX version.
+    assert SCRIPT.index('Join-Path $Here "Freefall.wxs"') < SCRIPT.index('Join-Path $Here "FreefallSetup.wxs"')
+    assert '$BalExt = "WixToolset.BootstrapperApplications.wixext/$WixVersion"' in SCRIPT
+    assert '-d "Msi=$Msi"' in SCRIPT and "Freefall-$Version-x64-setup.exe" in SCRIPT
+    # The check installs, looks at what a user sees and the model picker, and removes it.
+    for needle in (
+        '"/install", "/quiet", "/norestart"',
+        '"/uninstall", "/quiet", "/norestart"',
+        "-notin @(0, 3010, 1641)",
+        "SystemComponent",
+        "-m freefall.cli model list",
+        "-m freefall.cli model set fake:demo",
+        "is still registered after the setup removed it",
+        "is still there after uninstall",
+    ):
+        assert needle in check, needle
+    # CI and the installer workflow run it after the MSI's own check.
+    for name in ("ci.yml", "windows-installer.yml"):
+        text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+        assert text.index("check-msi.ps1") < text.index("check-setup.ps1"), name
+    installer = (ROOT / ".github/workflows/windows-installer.yml").read_text(encoding="utf-8")
+    assert 'tags: ["windows-v*"]' in installer and "--prerelease" in installer
+    assert "if: github.ref_type == 'tag'" in installer, "a run by hand never publishes"
+    assert (ROOT / "docs/windows/RELEASE-NOTES.md").is_file() and (ROOT / "docs/windows/INSTALL.he.md").is_file()

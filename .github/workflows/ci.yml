@@ -312,11 +312,35 @@ jobs:
           python -I scripts/ci/check_msi.py tables $msi[0].FullName
           if ($LASTEXITCODE -ne 0) { throw "the MSI is incomplete (see above)" }
           clients/windows/packaging/check-msi.ps1 -Msi $msi[0].FullName
-      # The tested MSI, kept for 14 days so it can be installed by hand on a real PC.
+      # The setup .exe build-msi.ps1 wraps around that MSI: the same check
+      # through the file a user downloads (install, Apps and features, the
+      # installed brain's model picker, uninstall).
+      - name: Install, check and remove with the setup .exe
+        shell: pwsh
+        run: |
+          $setup = @(Get-ChildItem clients/windows/packaging/out -Filter "Freefall-*-x64-setup.exe")
+          if ($setup.Count -ne 1) { throw "expected one built setup .exe, found $($setup.Count)" }
+          clients/windows/packaging/check-setup.ps1 -Setup $setup[0].FullName
+      - name: Keep the install logs when a check fails
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: windows-install-logs
+          path: clients/windows/packaging/out/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+      # The tested MSI and setup .exe, kept for 14 days so they can be installed by hand on a real PC.
       - name: Keep the MSI as a download
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: Freefall-windows-x64-msi
           path: clients/windows/packaging/out/Freefall-*-x64.msi
+          if-no-files-found: error
+          retention-days: 14
+      - name: Keep the setup .exe as a download
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: Freefall-windows-x64-setup
+          path: clients/windows/packaging/out/Freefall-*-x64-setup.exe
           if-no-files-found: error
           retention-days: 14
