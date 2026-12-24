@@ -29,6 +29,7 @@ pub mod frame;
 pub mod hooks;
 pub mod keys;
 pub mod ownterm;
+pub mod talk;
 pub mod uia;
 pub mod winlist;
 
@@ -171,7 +172,7 @@ fn run_real(a: &Args, drive_consent: bool, launch_front: isize, print: impl FnMu
     // A run without --text only checks the connection: no capture backend,
     // no input hooks; the fake ones stand in and no frame is sent. It still
     // proves the token of the brain this run started.
-    let result = if a.text.is_none() {
+    let result = if a.text.is_none() && !a.talk {
         let backends = fakes::backends(None).0;
         let hooks = RunHooks {
             owner_token,
@@ -252,6 +253,8 @@ fn real(
         drive_consent,
         confirmer,
         before_capture,
+        // --talk: the default microphone, until Enter.
+        recorder: a.talk.then(win::mic::recorder),
     };
     let result = runner::run_with_output(CLIENT_NAME, a, backends, hooks, output);
     // The session is gone (nothing held): restore the terminal, drop its input.
@@ -275,6 +278,7 @@ fn real(
         drive_consent,
         confirmer: None,
         before_capture: Box::new(|| {}),
+        recorder: None,
     };
     Err("the real Windows backends run on Windows only; use --fake here".into())
 }

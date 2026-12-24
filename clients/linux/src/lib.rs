@@ -162,6 +162,7 @@ pub fn run_real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
         // No way to ask here: every step that needs a confirmation is denied.
         confirmer: None,
         before_capture: Box::new(|| {}),
+        recorder: None,
     };
     runner::run_with_output(CLIENT_NAME, a, real.backends, hooks, output)
 }

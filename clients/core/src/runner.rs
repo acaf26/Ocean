@@ -19,7 +19,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::backend::Backends;
+use crate::backend::{Backends, Recorder};
 use crate::consent;
 use crate::disclosure;
 use crate::fakes;
@@ -34,6 +34,9 @@ use crate::transport::{Transport, WsTransport};
 pub struct Args {
     pub brain: String,
     pub text: Option<String>,
+    /// `--talk`: the request is spoken. The binary records the microphone
+    /// until the user ends it and the brain transcribes it on this computer.
+    pub talk: bool,
     pub mode: Mode,
     pub private: Option<String>,
     pub fake: bool,
@@ -68,6 +71,7 @@ pub fn parse_args_for(args: &[String], caps: Caps) -> Result<Args, String> {
     let mut a = Args {
         brain: DEFAULT_BRAIN_URL.into(),
         text: None,
+        talk: false,
         mode: Mode::DryRun,
         private: None,
         fake: false,
@@ -82,6 +86,7 @@ pub fn parse_args_for(args: &[String], caps: Caps) -> Result<Args, String> {
         match flag.as_str() {
             "--brain" => a.brain = value()?,
             "--text" => a.text = Some(value()?),
+            "--talk" => a.talk = true,
             "--mode" => a.mode = Mode::parse(&value()?).ok_or("mode is dry-run, background, guide or drive")?,
             "--private" => a.private = Some(value()?),
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
@@ -130,10 +135,13 @@ pub fn parse_args_for(args: &[String], caps: Caps) -> Result<Args, String> {
     if a.text.as_ref().is_some_and(|text| text.trim().is_empty()) {
         return Err("--text needs a non-empty request".into());
     }
+    if a.talk && a.text.is_some() {
+        return Err(format!("--talk speaks the request; leave out --text\n{USAGE}"));
+    }
     Ok(a)
 }
 
-pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide|drive] [--private NAME] \
+pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT | --talk] [--mode dry-run|background|guide|drive] [--private NAME] \
      [--display N] [--seconds N] [--yes] [--drive-consent]  (drive: Windows only, asked on every run)";
 
 /// The fake app instance `--private` binds to in fake runs.
@@ -145,6 +153,12 @@ const TASK_TIMEOUT: &str = "timed out before the task ended";
 /// Brain errors that refuse the request itself: the model has no key, or a
 /// scripted demo model was asked to act outside dry-run.
 const REFUSED_REQUEST: [&str; 2] = ["missing_key", "dry_run_only"];
+/// Brain errors that end a spoken request before any task: nothing was
+/// heard, the recording was empty or too long, or it could not be
+/// transcribed on this computer.
+const REFUSED_TALK: [&str; 3] = ["audio", "audio_empty", "audio_busy"];
+/// A `--talk` run on a binary that has no microphone.
+pub const NO_MICROPHONE: &str = "this client has no microphone: type the request with --text";
 /// What a run without `--text` prints: it captured nothing.
 pub const NO_SCREEN_SENT: &str = "connected, no screen sent (no --text: connection check only)";
 /// Printed for a brain this launch did not start: it holds no token we
@@ -231,6 +245,9 @@ pub struct RunHooks {
     /// before the first frame (Windows Drive: the terminal gets out of the
     /// way). Not on a connection check without `--text`.
     pub before_capture: Box<dyn FnMut()>,
+    /// Push to talk (`--talk`): records the microphone until the user ends
+    /// it. None: the binary has no microphone and `--talk` is refused.
+    pub recorder: Option<Recorder>,
 }
 
 impl RunHooks {
@@ -245,6 +262,7 @@ impl RunHooks {
             drive_consent: false,
             confirmer: None,
             before_capture: Box::new(|| {}),
+            recorder: None,
         }
     }
 }
@@ -273,8 +291,11 @@ pub fn run_with_output(
     mut output: impl FnMut(String),
 ) -> Result<(), String> {
     // Don't submit a task the client would abandon at once.
-    if a.text.is_some() && a.seconds == 0 {
+    if (a.text.is_some() || a.talk) && a.seconds == 0 {
         return Err(TASK_TIMEOUT.into());
+    }
+    if a.talk && hooks.recorder.is_none() {
+        return Err(NO_MICROPHONE.into());
     }
     // Drive moves the real pointer: without the binary's per-run yes, nothing
     // connects. `--yes` and the brain have no part in it.
@@ -337,16 +358,29 @@ pub fn run_with_output(
     // Start menu check) only checks the connection and sends no frame. The
     // binaries give such a run the fake backends, so no screen backend (on
     // Wayland, the screen-share dialog) is even opened.
-    let Some(text) = &a.text else {
+    if a.text.is_none() && !a.talk {
         output(NO_SCREEN_SENT.into());
         return Ok(());
-    };
+    }
     // Real runs: the user accepts the recipients before the first frame.
     if let Some(gate) = &mut hooks.consent {
         // A brain on another machine receives the screen itself.
         let mut recipients = disclosure::recipients(&created, &disclosure::env_base_url);
         recipients.extend(disclosure::brain_recipient(&a.brain));
         gate.check(&recipients, &mut output)?;
+    }
+    // A spoken request is recorded after the recipients are accepted and
+    // before the terminal gets out of the way (Drive): the user ends the
+    // recording there. Each chunk goes to the brain as it is recorded; a
+    // read between chunks keeps the connection answered.
+    if let Some(record) = hooks.recorder.as_mut().filter(|_| a.talk) {
+        let mut bytes = 0usize;
+        record(&mut |pcm| {
+            bytes += pcm.len();
+            c.send_audio(pcm)?;
+            c.pump(Duration::from_millis(1)).map(|_| ())
+        })?;
+        output(format!("recorded {:.1} s", bytes as f64 / 48_000.0));
     }
     (hooks.before_capture)();
     let sent = c.capture_once()?;
@@ -358,7 +392,10 @@ pub fn run_with_output(
         // no trace: the run exited 0 with nothing on screen (#793).
         output("first capture sent no frame".into());
     }
-    c.send_text(text)?;
+    match &a.text {
+        Some(text) => c.send_text(text)?,
+        None => c.end_audio()?,
+    }
     let start = Instant::now();
     let outcome = wait_for_task(&mut c, Duration::from_secs(a.seconds), || start.elapsed());
     // Exit: let go of anything the agent still holds (the Drop does it too,
@@ -422,6 +459,7 @@ fn wait_for_task<T: Transport>(
     mut elapsed: impl FnMut() -> Duration,
 ) -> Result<(), String> {
     let mut last_frame = Duration::ZERO;
+    let mut task = false; // the brain made a task of the request
     loop {
         let remaining = budget.saturating_sub(elapsed());
         if remaining.is_zero() {
@@ -435,6 +473,7 @@ fn wait_for_task<T: Transport>(
         if c.stopped() {
             return Ok(()); // Esc twice while a batch ran
         }
+        task |= matches!(event, Some(BrainEvent::TaskUpdated(_)));
         match event {
             Some(BrainEvent::TaskUpdated(t)) => match t.state.as_str() {
                 "done" => return Ok(()),
@@ -445,6 +484,10 @@ fn wait_for_task<T: Transport>(
             // will ever end, so stop now with its words instead of waiting
             // out --seconds and saying "timed out".
             Some(BrainEvent::Error(e)) if REFUSED_REQUEST.contains(&e.code.as_str()) => return Err(e.message),
+            // A spoken request that never became a task: say why now.
+            Some(BrainEvent::Error(e)) if REFUSED_TALK.contains(&e.code.as_str()) && !task => {
+                return Err(e.message);
+            }
             _ => {}
         }
         // A read can cross both the refresh interval and the task timeout.
@@ -602,6 +645,8 @@ mod tests {
     /// What a stub brain received: frames, and the kinds of text messages.
     struct Received {
         frames: usize,
+        /// Push to talk: the PCM of every audio frame, in order.
+        audio: Vec<u8>,
         kinds: Vec<String>,
         /// The data of each session.create.
         creates: Vec<serde_json::Value>,
@@ -629,12 +674,14 @@ mod tests {
             let mut ws = tungstenite::accept(stream).unwrap();
             let mut got = Received {
                 frames: 0,
+                audio: Vec::new(),
                 kinds: Vec::new(),
                 creates: Vec::new(),
                 replies: Vec::new(),
             };
             while let Ok(msg) = ws.read() {
                 match msg {
+                    Message::Binary(b) if b.first() == Some(&2) => got.audio.extend_from_slice(&b[13..]),
                     Message::Binary(_) => got.frames += 1,
                     Message::Text(text) => {
                         let v: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -660,6 +707,12 @@ mod tests {
                                 let task = serde_json::json!({"task_id": 1, "state": "done", "title": "t"});
                                 Some(encode(ev::TASK_UPDATED, Some("s_1"), 1.0, 2, &task))
                             }
+                            // Push to talk: silence is refused as the brain refuses it.
+                            ev::INPUT_AUDIO_END if got.audio.iter().all(|b| *b == 0) => {
+                                let error = serde_json::json!({"code": "audio", "message": "No speech heard"});
+                                Some(encode(ev::ERROR, Some("s_1"), 1.0, 2, &error))
+                            }
+                            ev::INPUT_AUDIO_END => done(),
                             _ => None,
                         };
                         got.kinds.push(kind);
@@ -731,6 +784,70 @@ mod tests {
             "{out:?}"
         );
         assert!(asked.borrow().is_empty(), "nothing to consent to");
+    }
+
+    /// A recorder that hands over `chunks` and ends, counting its runs.
+    fn recorder(chunks: Vec<Vec<u8>>) -> (Recorder, std::rc::Rc<std::cell::RefCell<usize>>) {
+        let runs = std::rc::Rc::new(std::cell::RefCell::new(0));
+        let seen = runs.clone();
+        let record: Recorder = Box::new(move |sink| {
+            *seen.borrow_mut() += 1;
+            chunks.iter().try_for_each(|c| sink(c))
+        });
+        (record, runs)
+    }
+
+    #[test]
+    fn a_spoken_request_is_recorded_after_the_yes_and_sent_as_audio_then_ended() {
+        let path = consent_file("talk");
+        let args = |url: &str| parse_args(&s(&["--brain", url, "--talk", "--seconds", "5"])).unwrap();
+        assert!(
+            parse_args(&s(&["--talk", "--text", "hi"])).is_err(),
+            "one request, typed or spoken"
+        );
+
+        // No yes to the recipients: the microphone is never opened.
+        let (url, brain) = stub_brain(anthropic_brain());
+        let (mut hooks, _) = real_hooks(&path, &[None]);
+        let (record, runs) = recorder(vec![vec![1, 0, 2, 0]]);
+        hooks.recorder = Some(record);
+        let err = run_with_output("test", &args(&url), fakes::backends(None).0, hooks, |_| {}).unwrap_err();
+        let got = brain.join().unwrap();
+        assert!(err.starts_with("no screen sent"), "{err}");
+        assert_eq!((*runs.borrow(), got.audio.len(), got.frames), (0, 0, 0));
+
+        // Yes: every chunk goes out in order, then the frame, then the end.
+        let (url, brain) = stub_brain(anthropic_brain());
+        let (mut hooks, _) = real_hooks(&path, &[Some("\n")]);
+        let (record, runs) = recorder(vec![vec![1, 0, 2, 0], vec![3, 0]]);
+        hooks.recorder = Some(record);
+        let mut out = Vec::new();
+        run_with_output("test", &args(&url), fakes::backends(None).0, hooks, |l| out.push(l)).unwrap();
+        let got = brain.join().unwrap();
+        assert_eq!(*runs.borrow(), 1);
+        assert_eq!(got.audio, [1, 0, 2, 0, 3, 0]);
+        assert_eq!(got.frames, 1, "{out:?}");
+        assert_eq!(
+            got.kinds.last().map(String::as_str),
+            Some(crate::protocol::ev::INPUT_AUDIO_END)
+        );
+        assert!(!got.kinds.iter().any(|k| k == crate::protocol::ev::INPUT_TEXT_APPEND));
+        assert!(out.iter().any(|l| l.starts_with("recorded 0.0 s")), "{out:?}");
+
+        // Nothing heard: the brain's words at once, not a timeout.
+        let (url, brain) = stub_brain(anthropic_brain());
+        let (mut hooks, _) = real_hooks(&path, &[Some("\n")]);
+        hooks.recorder = Some(recorder(vec![vec![0; 4800]]).0);
+        let err = run_with_output("test", &args(&url), fakes::backends(None).0, hooks, |_| {}).unwrap_err();
+        brain.join().unwrap();
+        assert_eq!(err, "No speech heard");
+
+        // A binary without a microphone refuses --talk before connecting.
+        let (hooks, _) = real_hooks(&path, &[Some("\n")]);
+        let a = parse_args(&s(&["--brain", "ws://127.0.0.1:9/v1/session", "--talk"])).unwrap();
+        let err = run_with_output("test", &a, fakes::backends(None).0, hooks, |_| {}).unwrap_err();
+        assert_eq!(err, NO_MICROPHONE);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
