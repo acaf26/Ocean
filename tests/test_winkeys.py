@@ -10,7 +10,7 @@ import pytest
 from freefall import cli, winkeys
 from freefall.config import Config
 
-KEY = "sk-or-v1-0123456789abcdef"
+KEY = "made-up-key-for-tests"
 
 
 def keys(action=None, provider=None):

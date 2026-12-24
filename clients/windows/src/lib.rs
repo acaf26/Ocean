@@ -325,10 +325,7 @@ mod tests {
         assert!(full.contains("running as administrator"), "{full}");
         assert!(full.contains("confirmation are denied"), "{full}");
         assert!(full.contains("asked on every run and not remembered"), "{full}");
-        assert!(
-            full.contains("This terminal is minimized while Ocean works"),
-            "{full}"
-        );
+        assert!(full.contains("This terminal is minimized while Ocean works"), "{full}");
         assert!(full.contains("Ocean never types into it"), "{full}");
         assert!(full.is_ascii());
         // Someone at the terminal: steps are asked in a box, never denied silently.
