@@ -70,6 +70,10 @@ foreach ($f in @("freefall.cmd", "freefall-brain.cmd", "bin\freefall-brain.cmd",
   if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $f))) { throw "not installed: $f" }
 }
 if (-not (Test-Path -LiteralPath $Shortcut)) { throw "no Start menu entry at $Shortcut" }
+$Link = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut)
+if ((Split-Path -Leaf $Link.TargetPath) -ne "cmd.exe") { throw "the Start menu entry runs $($Link.TargetPath), not cmd.exe" }
+if (-not $Link.Arguments.Contains((Join-Path $InstallDir "freefall.cmd"))) { throw "the Start menu entry does not run freefall.cmd: $($Link.Arguments)" }
+Write-Host "Start menu entry: $($Link.TargetPath) $($Link.Arguments)"
 
 # The installed brain has the model picker. The list needs no network: with
 # no key and no Ollama it still names the demo model and what is missing.

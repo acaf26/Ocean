@@ -48,10 +48,13 @@
          key path under HKCU (ICE43), as in WiX's own Start menu example. -->
     <StandardDirectory Id="ProgramMenuFolder">
       <Component Id="StartMenuEntry" Guid="E97B0E61-B592-4DA1-8898-BE72BF684A58">
+        <!-- The target is cmd.exe, not the .cmd itself: Windows offers "Pin to
+             taskbar" only for a shortcut to a program. -->
         <Shortcut Id="FreefallStart"
                   Name="Ocean"
                   Description="Start the Ocean brain and give it tasks"
-                  Target="[INSTALLFOLDER]freefall.cmd"
+                  Target="[System64Folder]cmd.exe"
+                  Arguments="/c &quot;&quot;[INSTALLFOLDER]freefall.cmd&quot;&quot;"
                   WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKCU" Key="Software\Ocean" Name="StartMenuEntry" Type="integer" Value="1" KeyPath="yes" />
       </Component>

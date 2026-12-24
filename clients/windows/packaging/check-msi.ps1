@@ -7,7 +7,7 @@
   installs the MSI silently and checks:
   - Apps and features lists Ocean (an uninstall entry named Ocean, with
     its version and the uninstall command);
-  - the Start menu entry "Ocean" points at freefall.cmd in the install folder;
+  - the Start menu entry "Ocean" runs freefall.cmd in the install folder through cmd.exe;
   - the installed files are there, and the installed brain imports, with the
     parts of pywin32 that mcp uses;
   - bin\ is on the machine PATH, and freefall-brain.cmd and freefall-windows.exe
@@ -108,8 +108,11 @@ if ($Launcher -match "[^\r]`n") { throw "freefall.cmd was installed with LF-only
 if (-not (Test-Path -LiteralPath $Shortcut)) { throw "no Start menu entry at $Shortcut" }
 $Link = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut)
 $Want = Join-Path $InstallDir "freefall.cmd"
-if ($Link.TargetPath -ne $Want) { throw "the Start menu entry points at '$($Link.TargetPath)', expected '$Want'" }
-Write-Host "Start menu: Ocean -> $($Link.TargetPath)"
+# cmd.exe /c runs the launcher, so the entry can be pinned to the taskbar.
+if ((Split-Path -Leaf $Link.TargetPath) -ne "cmd.exe" -or -not $Link.Arguments.Contains($Want)) {
+  throw "the Start menu entry runs '$($Link.TargetPath) $($Link.Arguments)', expected cmd.exe /c '$Want'"
+}
+Write-Host "Start menu: Ocean -> $($Link.TargetPath) $($Link.Arguments)"
 
 $Python = Join-Path $InstallDir "brain\python\python.exe"
 & $Python -I -B -c "import freefall.cli, pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities; print('installed brain imports')"

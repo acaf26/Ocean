@@ -50,7 +50,10 @@ def test_a_start_menu_entry_runs_the_launcher():
     assert len(menu) == 1
     (comp,) = menu[0].findall(f"{W}Component")
     (link,) = comp.findall(f"{W}Shortcut")
-    assert link.get("Name") == "Ocean" and link.get("Target") == "[INSTALLFOLDER]freefall.cmd"
+    # cmd.exe runs the launcher, so the entry can be pinned to the taskbar
+    # (Windows does not offer that for a shortcut to a .cmd file).
+    assert link.get("Name") == "Ocean" and link.get("Target") == "[System64Folder]cmd.exe"
+    assert link.get("Arguments") == '/c ""[INSTALLFOLDER]freefall.cmd""'
     assert link.get("WorkingDirectory") == "INSTALLFOLDER"
     key = comp.find(f"{W}RegistryValue")
     assert key.get("KeyPath") == "yes" and key.get("Root") == "HKCU"  # ICE43

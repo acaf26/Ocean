@@ -60,7 +60,8 @@ def good() -> dict:
                 "Shortcut": "FreefallStart",
                 "Directory_": "ProgramMenuFolder",
                 "Name": "Ocean",
-                "Target": "[INSTALLFOLDER]freefall.cmd",
+                "Target": "[System64Folder]cmd.exe",
+                "Arguments": '/c ""[INSTALLFOLDER]freefall.cmd""',
             }
         ],
         "Environment": [{"Environment": "FreefallPath", "Name": "=-*PATH", "Value": "[~];[INSTALLFOLDER]bin"}],
@@ -117,6 +118,11 @@ def test_the_v020_package_fails_on_every_missing_piece():
         (lambda t: t["File"].pop(5), "brain\\python\\python.exe"),
         (lambda t: t["Component"][0].update(Directory_=BIN), "no freefall.cmd"),
         (lambda t: t["Shortcut"][0].update(Target="[INSTALLFOLDER]freefall-brain.cmd"), "no Start menu entry"),
+        (
+            lambda t: t["Shortcut"][0].update(Arguments='/c ""[INSTALLFOLDER]freefall-brain.cmd""'),
+            "no Start menu entry",
+        ),
+        (lambda t: t["Shortcut"][0].update(Arguments='/k ""[INSTALLFOLDER]freefall.cmd""'), "no Start menu entry"),
         (lambda t: t["Shortcut"][0].update(Directory_="DesktopFolder"), "no Start menu entry"),
         (lambda t: t["Environment"][0].update(Value="[INSTALLFOLDER]"), "PATH"),
         (lambda t: t["InstallUISequence"].pop(), "ExitDialog"),
@@ -325,3 +331,9 @@ def test_the_build_links_the_c_runtime_in_and_checks_the_client():
     check = script.index('check_msi.py") imports (Join-Path $Stage "bin\\freefall-windows.exe")')
     assert copied < check < script.index("4/4 MSI")
     assert 'throw "the client needs a Visual C++ runtime DLL' in script[check:]
+
+
+def test_a_shortcut_straight_to_the_launcher_still_passes():
+    t = good()
+    t["Shortcut"][0].update(Target="[INSTALLFOLDER]freefall.cmd", Arguments="")
+    assert check_msi.problems(t) == []

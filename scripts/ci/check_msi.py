@@ -189,6 +189,18 @@ def install_paths(tables: dict[str, Table]) -> dict[str, str]:
     return found
 
 
+def _runs_launcher(row: dict, targets: set[str]) -> bool:
+    """Does a Shortcut row start freefall.cmd: through cmd.exe /c (what lets
+    Windows pin the entry to the taskbar), or directly as older builds did."""
+    target = row.get("Target", "").lower()
+    if target in targets:
+        return True
+    if target != "[system64folder]cmd.exe":
+        return False
+    args = row.get("Arguments", "").lower()
+    return args.startswith("/c ") and args[3:].strip().strip('"') in targets
+
+
 def problems(tables: dict[str, Table]) -> list[str]:
     out = []
     paths = install_paths(tables)
@@ -207,7 +219,7 @@ def problems(tables: dict[str, Table]) -> list[str]:
             for s in tables["Shortcut"]
             if s.get("Directory_") == "ProgramMenuFolder"
             and _long(s.get("Name", "")) == "Ocean"
-            and s.get("Target", "").lower() in targets
+            and _runs_launcher(s, targets)
         ]
         if not entry:
             out.append("Shortcut table: no Start menu entry Ocean running freefall.cmd")
