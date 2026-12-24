@@ -467,3 +467,20 @@ def test_the_setup_exe_wraps_the_msi_and_is_checked_like_it():
     assert 'tags: ["windows-v*"]' in installer and "--prerelease" in installer
     assert "if: github.ref_type == 'tag'" in installer, "a run by hand never publishes"
     assert (ROOT / "docs/windows/RELEASE-NOTES.md").is_file() and (ROOT / "docs/windows/INSTALL.he.md").is_file()
+
+
+def test_the_start_menu_launcher_opens_the_window_and_keeps_the_text_screen_as_the_fallback():
+    body = "\n".join(ln.strip() for ln in START.splitlines() if not ln.strip().lower().startswith("rem"))
+    ready = body[body.index(":ready") : body.index(":text_ready")]
+    # The window is served by the bundled Python, in isolated mode like every
+    # other call, and is given the client it runs.
+    assert '"%PYTHON%" -I -B -m freefall.cli window --client "%CLIENT%"' in ready
+    # OCEAN_TEXT, a missing Python or a window that fails leave the prompt.
+    assert "if defined OCEAN_TEXT goto text_ready" in ready
+    assert 'if not exist "%PYTHON%" goto text_ready' in ready
+    assert "if errorlevel 1 goto text_ready" in ready
+    # Closing the window ends only a brain this launcher started.
+    assert 'if defined STARTED_BRAIN "%SYS%\\taskkill.exe" /fi "WINDOWTITLE eq Ocean brain*"' in ready
+    assert body.index('set "STARTED_BRAIN="') < body.index('set "STARTED_BRAIN=1"') < body.index(":ready")
+    check = (ROOT / "clients" / "windows" / "packaging" / "check-setup.ps1").read_text(encoding="utf-8")
+    assert '"freefall.cli", "window", "--client"' in check and "refuses a request without the token" in check

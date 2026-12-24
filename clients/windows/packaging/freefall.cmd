@@ -35,6 +35,7 @@ rem The owner token of the brain this launcher starts (below). One left in
 rem the environment from elsewhere would make the client refuse every brain.
 set "FREEFALL_OWNER_TOKEN="
 set "FREEFALL_OWNER_BRAIN="
+set "STARTED_BRAIN="
 if not exist "%CLIENT%" goto no_client
 "%CLIENT%" --fake >nul 2>&1
 set "CODE=%errorlevel%"
@@ -64,6 +65,7 @@ rem --keep-conversation: every task below is a session of its own, so the
 rem brain keeps what was asked and done (in memory, 30 minutes) for
 rem follow-ups, also after the model is changed.
 start "Ocean brain" /min "%HERE%freefall-brain.cmd" --only-named-hosted --keep-conversation
+set "STARTED_BRAIN=1"
 rem timeout returns at once when stdin is not a console (the CI test runs this
 rem with stdin from nul); ping is the fallback only when timeout is missing.
 for /l %%i in (1,1,60) do (
@@ -110,6 +112,19 @@ pause
 exit /b 1
 
 :ready
+rem The Ocean window: the same commands as the prompt below, in one page
+rem (freefall window, run by the bundled Python, served to this computer
+rem only). OCEAN_TEXT=1, or a window that cannot open, leaves the prompt.
+if defined OCEAN_TEXT goto text_ready
+if not exist "%PYTHON%" goto text_ready
+echo Ocean is open in its own window. Closing that window closes Ocean.
+"%PYTHON%" -I -B -m freefall.cli window --client "%CLIENT%"
+if errorlevel 1 goto text_ready
+rem The brain this launcher started ends with the window.
+if defined STARTED_BRAIN "%SYS%\taskkill.exe" /fi "WINDOWTITLE eq Ocean brain*" /t /f >nul 2>&1
+exit /b 0
+
+:text_ready
 echo Ocean is ready. Esc twice stops a task.
 echo The brain keeps running in its own window; close that window to stop it.
 echo.

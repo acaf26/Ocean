@@ -132,7 +132,8 @@ impl Drop for Mic {
 /// Records from the default microphone until Enter (or `talk::MAX_RECORDING`).
 pub fn recorder() -> Recorder {
     Box::new(|sink| {
-        if !std::io::stdin().is_terminal() {
+        let pipe = std::env::var(talk::PIPE_ENV).ok();
+        if !talk::can_end(std::io::stdin().is_terminal(), pipe.as_deref()) {
             return Err(talk::NEEDS_TERMINAL.into());
         }
         let mut mic = Mic::open()?;

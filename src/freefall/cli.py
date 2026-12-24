@@ -1918,6 +1918,10 @@ def build_parser() -> argparse.ArgumentParser:
     speech.set_defaults(func=cmd_speech_model)
     speech_screen = sub.add_parser("speech", help="list the speech models for this computer and download one")
     speech_screen.set_defaults(func=cmd_speech)
+    win = sub.add_parser("window", help="the Ocean window on Windows: ask, speak, pick the model, save keys")
+    win.add_argument("--client", required=True, help="path of freefall-windows.exe")
+    win.add_argument("--no-open", action="store_true", help="print the address instead of opening a window")
+    win.set_defaults(func=cmd_window)
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
     mcp.set_defaults(func=cmd_mcp)
@@ -2275,6 +2279,21 @@ def cmd_serve(args):
         raise
     except KeyboardInterrupt:
         return 0
+
+
+def cmd_window(args) -> int:
+    """The Ocean window of the Windows launcher (window.py): the same things
+    its typed commands do, in one page served to this computer only."""
+    from . import window
+
+    try:
+        cfg = _config_from_args(args)
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    _fill_user_env_keys(cfg)
+    _saved_keys(cfg).apply()
+    return window.main(cfg, args.client, no_open=args.no_open)
 
 
 def cmd_speech(args) -> int:

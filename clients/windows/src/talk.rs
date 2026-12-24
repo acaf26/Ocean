@@ -17,6 +17,17 @@ pub const PROMPT: &str = "Listening. Say what you want done, then press Enter.";
 /// `--talk` without a terminal: nobody can press Enter to end the recording.
 pub const NEEDS_TERMINAL: &str = "--talk needs a terminal: the recording ends when you press Enter";
 
+/// Set by the Ocean window: it has no terminal, and ends the recording by
+/// writing a line to the client's stdin.
+pub const PIPE_ENV: &str = "FREEFALL_TALK_PIPE";
+
+/// May a recording start? Someone must be able to end it: a terminal
+/// (Enter), or the Ocean window (`pipe`: the value of [`PIPE_ENV`]). A script
+/// with stdin from nowhere would otherwise send an empty recording.
+pub fn can_end(terminal: bool, pipe: Option<&str>) -> bool {
+    terminal || pipe == Some("1")
+}
+
 /// Is the recording over? `enter`: the user pressed Enter.
 pub fn over(enter: bool, elapsed: Duration) -> bool {
     enter || elapsed >= MAX_RECORDING
@@ -44,5 +55,8 @@ mod tests {
         assert!(MAX_RECORDING < Duration::from_secs(120));
         assert_eq!(CHUNK_BYTES, 4800, "100 ms of 24 kHz mono PCM16");
         assert!(no_microphone(2).contains("error 2"));
+        // Enter in a terminal or the Ocean window's line ends it; nothing else.
+        assert!(can_end(true, None) && can_end(false, Some("1")));
+        assert!(!can_end(false, None) && !can_end(false, Some("0")));
     }
 }

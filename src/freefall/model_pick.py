@@ -85,7 +85,7 @@ def write(cfg: Config, spec: str) -> Path:
         try:
             os.unlink(tmp)
         except OSError:
-            pass
+            pass  # the temporary file is already gone; the first error is the one to report
         raise
     return p
 
@@ -240,7 +240,7 @@ def ollama_models(cfg: Config, transport=None, timeout: float = 2.0) -> list[tup
                     if isinstance(caps, list):
                         vision = "vision" in caps
                 except (httpx.HTTPError, ValueError):
-                    pass
+                    pass  # Ollama did not say: the name decides, as above
                 out.append((name.strip(), vision))
     except (httpx.HTTPError, ValueError, AttributeError):
         return None

@@ -123,6 +123,37 @@ if ($LASTEXITCODE -ne 0) { throw "freefall speech exited $LASTEXITCODE`: $Screen
 if (-not ($Screen -match "whisper:ivrit-turbo\s+\d+ MB download")) { throw "the speech screen does not offer whisper:ivrit-turbo: $Screen" }
 Write-Host "speech: the runtime loads and the speech screen lists the models"
 
+# The Ocean window: served by the installed Python to this computer only.
+# It must hand out the page for its token, refuse a request without it, and
+# list the models. Edge is not opened here (--no-open prints the address).
+$Client = Join-Path $InstallDir "bin\freefall-windows.exe"
+$WinOut = Join-Path $env:TEMP "ocean-window-check.txt"
+$WinErr = Join-Path $env:TEMP "ocean-window-check-err.txt"
+Remove-Item $WinOut, $WinErr -ErrorAction SilentlyContinue
+$WinArgs = @("-I", "-B", "-u", "-m", "freefall.cli", "window", "--client", "`"$Client`"", "--no-open")
+$Win = Start-Process -FilePath $Python -ArgumentList $WinArgs -PassThru -WindowStyle Hidden -RedirectStandardOutput $WinOut -RedirectStandardError $WinErr
+try {
+    $Url = $null
+    foreach ($i in 1..60) {
+        Start-Sleep -Milliseconds 500
+        $Found = Select-String -Path $WinOut -Pattern "http://127\.0\.0\.1:\d+/\?t=\S+" -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($Found) { $Url = $Found.Matches[0].Value; break }
+        if ($Win.HasExited) { break }
+    }
+    if (-not $Url) { throw "freefall window printed no address: $(Get-Content $WinOut, $WinErr -ErrorAction SilentlyContinue)" }
+    $Base, $Token = $Url -split "\?t="
+    $Page = Invoke-WebRequest -UseBasicParsing -Uri $Url
+    if (-not ($Page.Content -match "<title>Ocean</title>")) { throw "the Ocean window did not serve its page" }
+    $Models = Invoke-RestMethod -Uri ($Base + "api/models") -Headers @{ "X-Ocean-Token" = $Token }
+    if (-not $Models.current) { throw "the Ocean window lists no current model" }
+    $Refused = $false
+    try { Invoke-WebRequest -UseBasicParsing -Uri ($Base + "api/models") | Out-Null } catch { $Refused = $true }
+    if (-not $Refused) { throw "the Ocean window answered a request without its token" }
+    Write-Host "Ocean window: serves its page, lists the models (current: $($Models.current)), refuses a request without the token"
+} finally {
+    if (-not $Win.HasExited) { Stop-Process -Id $Win.Id -Force }
+}
+
 Write-Host "uninstall with the setup"
 Invoke-Setup @("/uninstall", "/quiet", "/norestart", "/log", "`"$(Join-Path $Logs 'setup-uninstall.log')`"")
 if (Get-AllEntries) { throw "Ocean is still registered after the setup removed it" }
