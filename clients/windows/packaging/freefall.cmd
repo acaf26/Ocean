@@ -120,11 +120,11 @@ set "APP="
 
 :ask_mode
 if "%MODE%"=="background" goto ask_mode_app
-echo Mode: %MODE%. Type mode to change it, model to pick the model, keys for API keys.
+echo Mode: %MODE%. Type mode to change it, model to pick the model, keys for API keys, talk to speak.
 goto ask
 :ask_mode_app
 setlocal EnableDelayedExpansion
-echo Mode: background, only in !APP!. Type mode to change it, model to pick the model, keys for API keys.
+echo Mode: background, only in !APP!. Type mode to change it, model to pick the model, keys for API keys, talk to speak.
 endlocal
 
 :ask
@@ -140,6 +140,8 @@ if /i "!TASK!"=="model" goto model_typed
 if /i "!TASK!"=="download" goto get_typed
 if /i "!TASK!"=="keys" goto keys_typed
 if /i "!TASK!"=="settings" goto keys_typed
+if /i "!TASK!"=="speech" goto speech_typed
+if /i "!TASK!"=="talk" goto run_talk
 if "!MODE!"=="background" goto run_background
 if "!MODE!"=="drive" goto run_drive
 "!CLIENT!" --seconds 300 --text "!TASK!"
@@ -149,6 +151,19 @@ goto task_done
 goto task_done
 :run_drive
 "!CLIENT!" --mode drive --drive-consent --seconds 300 --text "!TASK!"
+goto task_done
+:run_talk
+rem A spoken request: the client records the microphone until Enter and the
+rem brain transcribes it on this computer (a model from the speech screen).
+if "!MODE!"=="background" goto talk_background
+if "!MODE!"=="drive" goto talk_drive
+"!CLIENT!" --seconds 300 --talk
+goto task_done
+:talk_background
+"!CLIENT!" --mode background --private "!APP!" --seconds 300 --talk
+goto task_done
+:talk_drive
+"!CLIENT!" --mode drive --drive-consent --seconds 300 --talk
 :task_done
 endlocal
 echo.
@@ -185,6 +200,16 @@ rem them for this Windows account; the screen never shows a saved key.
 if not exist "%PYTHON%" goto no_picker
 echo.
 "%PYTHON%" -I -B -m freefall.cli keys
+echo.
+goto ask_mode
+
+:speech_typed
+endlocal
+rem The speech screen: the speech models that run on this computer, with
+rem their download size, and the download of one (freefall speech).
+if not exist "%PYTHON%" goto no_picker
+echo.
+"%PYTHON%" -I -B -m freefall.cli speech
 echo.
 goto ask_mode
 

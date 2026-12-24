@@ -276,6 +276,16 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   with progress) and offers to use it; any other Ollama model name works
   too. Memory is an estimate and none of these models has been measured
   with this app.
+- **Speak a request.** Type `talk` at the task prompt (or run
+  `freefall-windows --talk`): the client records the default microphone
+  (waveIn, PCM16 24 kHz mono) until Enter, at most 110 s, and sends it to the
+  brain, which transcribes it on this computer with a downloaded speech
+  model. Type `speech` (`freefall speech`) to list the models with their
+  download size and download one; Whisper models detect Hebrew. The
+  recording starts only after the recipients are accepted, is not written to
+  a file, and goes to a hosted speech service only when the launch names one
+  (`--stt`). Tested with a fake microphone and type-checked for Windows; not
+  yet run on a physical PC. `win/mic.rs`, `talk.rs`, `speech_pick.py`.
 - **API key settings.** Type `keys` (or `settings`) at the Start menu
   window's task prompt, or run `freefall keys` with the bundled brain. It
   lists OpenRouter, OpenAI, Anthropic, Gemini and DeepSeek; pick a number and

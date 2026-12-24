@@ -231,10 +231,14 @@ def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run_by_default
         '"!CLIENT!" --seconds 300 --text "!TASK!"',
         '"!CLIENT!" --mode background --private "!APP!" --seconds 300 --text "!TASK!"',
         '"!CLIENT!" --mode drive --drive-consent --seconds 300 --text "!TASK!"',
+        # talk: the same three runs with a spoken request.
+        '"!CLIENT!" --seconds 300 --talk',
+        '"!CLIENT!" --mode background --private "!APP!" --seconds 300 --talk',
+        '"!CLIENT!" --mode drive --drive-consent --seconds 300 --talk',
     ], runs
     # --drive-consent only on the drive line, and only after the typed word in
     # this window, with the brain this launcher started (its token).
-    assert [ln for ln in lines if "--drive-consent" in ln] == [runs[2]]
+    assert [ln for ln in lines if "--drive-consent" in ln] == [runs[2], runs[5]]
     assert 'if /i "!YES!"=="drive" set "OK=1"' in body
     # The drive notice says how confirmations are asked (this window is a
     # console, so the client asks in a Yes/No box) and that this window gets
@@ -258,7 +262,12 @@ def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run_by_default
     assert 'set "PYTHON=%HERE%brain\\python\\python.exe"' in body
     assert 'if not exist "%PYTHON%" goto no_picker' in body
     assert 'start "Ocean brain" /min "%HERE%freefall-brain.cmd" --only-named-hosted --keep-conversation' in body
-    assert START.count("model to pick the model, keys for API keys.") == 2, "both mode lines say both"
+    assert START.count("model to pick the model, keys for API keys, talk to speak.") == 2, "both mode lines"
+    # Typing speech opens the speech screen (`freefall speech`): the models
+    # that transcribe on this computer, and the download of one.
+    assert 'if /i "!TASK!"=="speech" goto speech_typed' in body
+    assert '"%PYTHON%" -I -B -m freefall.cli speech' in body
+    assert 'if /i "!TASK!"=="talk" goto run_talk' in body
     # Typing keys (or settings) opens the API key settings (`freefall keys`):
     # keys are pasted there and kept in Credential Manager, so no setx and
     # no restart.

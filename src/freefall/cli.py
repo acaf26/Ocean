@@ -1916,6 +1916,8 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["parakeet:v3", "canary:180m-flash", "whisper:small", "whisper:turbo"],
     )
     speech.set_defaults(func=cmd_speech_model)
+    speech_screen = sub.add_parser("speech", help="list the speech models for this computer and download one")
+    speech_screen.set_defaults(func=cmd_speech)
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
     mcp.set_defaults(func=cmd_mcp)
@@ -2273,6 +2275,13 @@ def cmd_serve(args):
         raise
     except KeyboardInterrupt:
         return 0
+
+
+def cmd_speech(args) -> int:
+    """The speech screen of the Windows launcher (speech_pick.py)."""
+    from . import speech_pick
+
+    return speech_pick.run()
 
 
 def cmd_speech_model(args):
