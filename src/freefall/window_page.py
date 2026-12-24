@@ -93,6 +93,7 @@ footer { background: var(--panel); border-top: 1px solid var(--line); padding: 1
     <button role="tab" data-tab="speech" aria-selected="false" data-t="tabSpeech"></button>
   </div>
   <div class="grow"></div>
+  <button class="quiet" id="voice" type="button" aria-pressed="true"></button>
   <button class="quiet" id="lang" type="button"></button>
 </header>
 <div id="job" role="status"></div>
@@ -163,6 +164,8 @@ const T = {
     mb: "{m} MB download", ready: "downloaded",
     jobRun: "Downloading {n}: {l}", jobDone: "{n} is downloaded.", jobBad: "{n} was not downloaded: {e}",
     lost: "Ocean was closed. Open it again from the Start menu.",
+    voiceOn: "Voice: on", voiceOff: "Voice: off",
+    noHebrewVoice: "Windows has no Hebrew voice installed, so the answer was not read aloud. To add one: Windows Settings, Time & language, Speech, Add voices, Hebrew. Then open Ocean again.",
   },
   he: {
     tabTalk: "בקשה", tabModels: "מודל", tabKeys: "מפתחות", tabSpeech: "דיבור",
@@ -190,6 +193,8 @@ const T = {
     mb: "הורדה של {m} מגה", ready: "הורד",
     jobRun: "מוריד את {n}: {l}", jobDone: "{n} הורד.", jobBad: "{n} לא הורד: {e}",
     lost: "Ocean נסגר. פותחים אותו שוב מתפריט התחל.",
+    voiceOn: "קול: פועל", voiceOff: "קול: כבוי",
+    noHebrewVoice: "בווינדוס לא מותקן קול בעברית, ולכן התשובה לא הוקראה. להוספה: הגדרות ווינדוס, זמן ושפה, דיבור, הוספת קולות, עברית. אחר כך פותחים את Ocean שוב.",
   },
 };
 let lang = (localStorage.getItem("ocean-lang") || ((navigator.language || "").startsWith("he") ? "he" : "en"));
@@ -203,8 +208,36 @@ function paint() {
   document.querySelectorAll("[data-t]").forEach((e) => { e.textContent = t(e.dataset.t); });
   document.querySelectorAll("[data-ph]").forEach((e) => { e.placeholder = t(e.dataset.ph); });
   $("lang").textContent = lang === "he" ? "English" : "עברית";
+  $("voice").textContent = t(voiceOn ? "voiceOn" : "voiceOff");
+  $("voice").setAttribute("aria-pressed", String(voiceOn));
+  $("voice").hidden = !window.speechSynthesis;
   paintState();
 }
+// Answers are read aloud by a voice installed in Windows. Only a voice that
+// runs on this computer is used: Edge's online voices send the text away.
+let voiceOn = true, toldNoHebrew = false;
+function pickVoice(hebrew) {
+  const all = (window.speechSynthesis ? speechSynthesis.getVoices() : []).filter((v) => v.localService);
+  const want = hebrew ? ["he", "iw"] : ["en"];
+  return all.find((v) => want.some((w) => (v.lang || "").toLowerCase().startsWith(w))) || null;
+}
+function speak(text) {
+  if (!voiceOn || !window.speechSynthesis) return;
+  const hebrew = /[\u0590-\u05FF]/.test(text);
+  const voice = pickVoice(hebrew);
+  if (!voice) {
+    if (hebrew && !toldNoHebrew) { toldNoHebrew = true; say("note", t("noHebrewVoice")); }
+    return;
+  }
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.voice = voice; u.lang = voice.lang;
+    speechSynthesis.speak(u);
+  } catch (e) { /* the answer is on the screen either way */ }
+}
+function hush() { if (window.speechSynthesis) speechSynthesis.cancel(); }
+if (window.speechSynthesis) speechSynthesis.getVoices();  // Edge fills the list after the first ask
+$("voice").onclick = () => { voiceOn = !voiceOn; if (!voiceOn) hush(); paint(); };
 $("lang").onclick = () => { lang = lang === "he" ? "en" : "he"; localStorage.setItem("ocean-lang", lang); paint(); loadTab(tab); };
 
 async function api(path, body) {
@@ -229,6 +262,7 @@ function say(cls, text) {
   return m;
 }
 function begin(text) {
+  hush();
   say("me", text);
   const status = say("note", t("working"));
   const box = el("details", "steps"); box.appendChild(el("summary", null, t("steps")));
@@ -238,7 +272,7 @@ function begin(text) {
 }
 function show(line) {
   if (!turn) return;
-  if (line.startsWith("say: ")) { say("ocean", line.slice(5)); turn.answered = true; return; }
+  if (line.startsWith("say: ")) { say("ocean", line.slice(5)); speak(line.slice(5)); turn.answered = true; return; }
   if (line.startsWith("error: ")) { say("err", line.slice(7)); turn.answered = true; return; }
   turn.steps.textContent += line + "\n";
 }
@@ -308,7 +342,7 @@ $("mic").onclick = async () => {
     seenRecorded = seenTask = false; begin(t("spoken")); wasRunning = true; await poll();
   } catch (e) { say("err", e.message); }
 };
-$("stop").onclick = async () => { stoppedByUser = true; try { await api("/api/stop", {}); } catch (e) { say("err", e.message); } };
+$("stop").onclick = async () => { stoppedByUser = true; hush(); try { await api("/api/stop", {}); } catch (e) { say("err", e.message); } };
 
 // ---------------------------------------------------------------- settings
 let tab = "talk";

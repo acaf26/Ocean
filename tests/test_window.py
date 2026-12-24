@@ -303,3 +303,11 @@ def test_edge_handing_the_window_to_another_process_does_not_close_ocean(cfg):
     assert not done.is_set()
     w.close()
     assert done.wait(3)
+
+
+def test_answers_are_read_aloud_only_by_a_voice_on_this_computer():
+    from freefall.window_page import PAGE
+
+    # Edge's online voices send the text to Microsoft: only local ones count.
+    assert "getVoices() : []).filter((v) => v.localService)" in PAGE
+    assert PAGE.count("speechSynthesis.speak(") == 1
