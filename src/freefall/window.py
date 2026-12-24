@@ -573,7 +573,7 @@ def serve(window: Window, opener: Callable[[str], subprocess.Popen | None] | Non
             if window.gone(now) or now - window.last_seen > QUIET_LIMIT_S:
                 break
     except KeyboardInterrupt:
-        pass
+        pass  # Ctrl+C in the launcher's console closes the window like its X does
     finally:
         window.close()
         server.shutdown()
