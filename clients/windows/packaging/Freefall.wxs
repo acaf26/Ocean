@@ -1,12 +1,12 @@
 <!--
-  Freefall for Windows: the client binary and the bundled brain (python.org's
+  Ocean for Windows: the client binary and the bundled brain (python.org's
   signed embeddable CPython with the brain and its pinned dependencies). WiX
   Toolset 5 and its UI extension, built by build-msi.ps1, which stages the
   files and passes the three variables below.
   Per-machine install into Program Files; bin\ goes on PATH. A Start menu
-  entry "Freefall" runs freefall.cmd, which starts the brain and asks for
+  entry "Ocean" runs freefall.cmd, which starts the brain and asks for
   tasks. The installer shows the license, progress, and a last page that says
-  where Freefall went and how to start it. Apps and features lists it.
+  where Ocean went and how to start it. Apps and features lists it.
 
   Built on the public msi job, which also installs it, checks the Start menu
   entry and the Apps and features entry, and removes it (check-msi.ps1).
@@ -14,13 +14,13 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package
-      Name="Freefall"
-      Manufacturer="Freefall"
+      Name="Ocean"
+      Manufacturer="Ocean"
       Version="$(var.Version)"
-      UpgradeCode="8CE23E8A-4ACA-422D-93C7-FC73103F1D20"
+      UpgradeCode="1F152D39-00BD-4913-B9A0-B29677B2BBE0"
       Scope="perMachine"
       Compressed="yes">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Freefall is already installed." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Ocean is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <!-- Apps and features: links. No Modify button (there is one feature):
@@ -30,7 +30,7 @@
     <Property Id="ARPHELPLINK" Value="https://github.com/walidboulanouar/freefall/issues" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="Freefall" />
+      <Directory Id="INSTALLFOLDER" Name="Ocean" />
     </StandardDirectory>
 
     <!-- Everything build-msi.ps1 staged: bin\, brain\, freefall.cmd, freefall-brain.cmd, LICENSE.txt. -->
@@ -38,7 +38,7 @@
       <Files Include="$(var.StageDir)\**" />
     </ComponentGroup>
 
-    <Component Id="PathEntry" Directory="INSTALLFOLDER" Guid="5B0D6E43-2C55-4B7A-9E0E-4C1E8F0B9A21">
+    <Component Id="PathEntry" Directory="INSTALLFOLDER" Guid="0398D45D-10D9-4BBA-9A41-B07B75CA814D">
       <Environment Id="FreefallPath" Name="PATH" Value="[INSTALLFOLDER]bin" Permanent="no" Part="last" Action="set" System="yes" />
     </Component>
 
@@ -47,17 +47,20 @@
          no new program ships for it. A shortcut's component needs a registry
          key path under HKCU (ICE43), as in WiX's own Start menu example. -->
     <StandardDirectory Id="ProgramMenuFolder">
-      <Component Id="StartMenuEntry" Guid="3F6C1B7A-9D2E-4E51-A8C4-6B0F2D9E7C13">
+      <Component Id="StartMenuEntry" Guid="E97B0E61-B592-4DA1-8898-BE72BF684A58">
+        <!-- The target is cmd.exe, not the .cmd itself: Windows offers "Pin to
+             taskbar" only for a shortcut to a program. -->
         <Shortcut Id="FreefallStart"
-                  Name="Freefall"
-                  Description="Start the Freefall brain and give it tasks"
-                  Target="[INSTALLFOLDER]freefall.cmd"
+                  Name="Ocean"
+                  Description="Start the Ocean brain and give it tasks"
+                  Target="[System64Folder]cmd.exe"
+                  Arguments="/c &quot;&quot;[INSTALLFOLDER]freefall.cmd&quot;&quot;"
                   WorkingDirectory="INSTALLFOLDER" />
-        <RegistryValue Root="HKCU" Key="Software\Freefall" Name="StartMenuEntry" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKCU" Key="Software\Ocean" Name="StartMenuEntry" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </StandardDirectory>
 
-    <Feature Id="Main" Title="Freefall" Level="1">
+    <Feature Id="Main" Title="Ocean" Level="1">
       <ComponentGroupRef Id="Staged" />
       <ComponentRef Id="PathEntry" />
       <ComponentRef Id="StartMenuEntry" />
@@ -68,7 +71,7 @@
     <ui:WixUI Id="WixUI_Minimal" />
     <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
     <SetProperty Id="WIXUI_EXITDIALOGOPTIONALTEXT"
-                 Value="Freefall is installed in [INSTALLFOLDER]. Start it from the Start menu: Freefall."
+                 Value="Ocean is installed in [INSTALLFOLDER]. Start it from the Start menu: Ocean."
                  After="CostFinalize"
                  Sequence="ui" />
   </Package>

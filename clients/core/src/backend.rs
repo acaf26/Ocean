@@ -90,3 +90,9 @@ pub struct Backends {
     pub input: Box<dyn Input>,
     pub probe: Box<dyn ProcessProbe>,
 }
+
+/// Push to talk: record the microphone until the user ends the recording,
+/// handing each chunk to the sink as PCM16 little endian, 24 kHz, mono (the
+/// brain's `audio_in`). An error from the sink ends the recording with it.
+/// Windows: the default input device through waveIn. Tests: fixed samples.
+pub type Recorder = Box<dyn FnMut(&mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String>>;

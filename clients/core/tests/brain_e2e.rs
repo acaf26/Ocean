@@ -268,6 +268,10 @@ fn the_runner_stops_on_escape_twice_from_the_monitor() {
         target: freefall_client_core::runner::FAKE_TARGET,
         consent: None,
         owner_token: None,
+        drive_consent: false,
+        confirmer: None,
+        before_capture: Box::new(|| {}),
+        recorder: None,
         user_events: Box::new(move || {
             polls += 1;
             if polls == 2 { vec![esc(1.0), esc(1.3)] } else { vec![] }
@@ -333,7 +337,7 @@ fn the_brain_this_launch_started_proves_its_owner_token_before_any_frame() {
         return;
     };
     let addr = freefall_client_core::transport::loopback_addr(&b.url).unwrap();
-    assert_eq!(owner::listener(addr, Duration::from_secs(1)), Listener::Freefall);
+    assert_eq!(owner::listener(addr, Duration::from_secs(1)), Listener::Ocean);
 
     let a = parse_args(&[
         "--fake".into(),
@@ -369,7 +373,7 @@ fn the_brain_this_launch_started_proves_its_owner_token_before_any_frame() {
     )
     .unwrap_err();
     // The brain closes a session that does not prove its token, with a reason
-    // the client turns into plain words: another Freefall owns that brain.
+    // the client turns into plain words: another Ocean owns that brain.
     assert_eq!(err, freefall_client_core::session::ANOTHER_FREEFALL);
     assert_eq!(*h.grabs.borrow(), 0, "nothing captured");
 

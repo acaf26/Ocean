@@ -1042,3 +1042,327 @@ fn off_target_window_hints_stay_gated_to_exact_windows_background_post_failures(
     assert_eq!(r[0]["error"], "no_target_app");
     assert!(c.refusal_hints().next().is_none());
 }
+
+#[test]
+fn drive_posts_only_with_consent_and_a_dry_run_session_refuses_drive_lines() {
+    // With consent: a drive click reaches the input backend.
+    let (mut c, mut brain, h) = drive_session();
+    let r = command(&mut brain, &mut c, json!([cmd("c1", "click 640 360")]));
+    assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+    let posted: Vec<String> = h.posted.borrow().iter().map(|(_, e)| e.to_string()).collect();
+    assert_eq!(posted, ["mouse_move 640.5 360.5", "mouse_down left", "mouse_up left"]);
+    assert!(h.posted.borrow().iter().all(|(m, _)| *m == Mode::Drive));
+
+    // The same session without consent: refused, nothing posted.
+    let (client_end, brain_end) = mem_pair();
+    let (backends, h) = fakes::backends(None);
+    let mut cfg = ClientConfig::new("freefall-test/0.1");
+    cfg.mode = Mode::Drive;
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    let mut c = Client::new(cfg, client_end, backends);
+    c.start(T).unwrap();
+    assert_eq!(brain.expect("session.create")["drive_consent"], json!(false));
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    let r = command(&mut brain, &mut c, json!([cmd("c1", "click 640 360")]));
+    assert_eq!(r[0]["error"], json!("bad_command: drive needs consent"));
+    assert!(h.posted.borrow().is_empty());
+
+    // A dry-run session with drive_consent set by mistake: a line the brain
+    // marks drive is still refused (the session's mode decides).
+    let (client_end, brain_end) = mem_pair();
+    let (backends, h) = fakes::backends(None);
+    let mut cfg = ClientConfig::new("freefall-test/0.1");
+    cfg.drive_consent = true;
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    let mut c = Client::new(cfg, client_end, backends);
+    c.start(T).unwrap();
+    assert_eq!(brain.expect("session.create").get("drive_consent"), None);
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    let r = command(&mut brain, &mut c, json!([cmd("c1", "click 640 360")]));
+    assert!(
+        r[0]["error"].as_str().unwrap().starts_with("bad_command: mode drive"),
+        "{r:?}"
+    );
+    assert!(h.posted.borrow().is_empty());
+}
+
+#[test]
+fn full_screen_on_display_2_lists_it_first_and_maps_clicks_into_it() {
+    use freefall_client_core::backend::{Capture, Frame};
+    use freefall_client_core::privacy::{CapturePlan, WindowInfo};
+
+    struct TwoScreens(fakes::FakeCapture);
+
+    impl Capture for TwoScreens {
+        fn displays(&self) -> Vec<DisplayInfo> {
+            let screen = |id, origin| DisplayInfo {
+                id,
+                origin,
+                ..self.0.display.clone()
+            };
+            vec![screen(1, [0.0, 0.0]), screen(2, [-1280.0, -200.0])]
+        }
+        fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
+            let d = self.displays().into_iter().find(|d| d.id == display)?;
+            Some([d.origin[0], d.origin[1], d.width_pt, d.height_pt])
+        }
+        fn windows(&self) -> Vec<WindowInfo> {
+            Vec::new()
+        }
+        fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
+            self.0.grab(display, plan)
+        }
+    }
+
+    let (client_end, brain_end) = mem_pair();
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "test"}));
+    let (mut backends, h) = fakes::backends(None);
+    backends.capture = Box::new(TwoScreens(fakes::FakeCapture::default()));
+    let mut cfg = ClientConfig::new("freefall-windows/0.1");
+    cfg.mode = Mode::Drive;
+    cfg.drive_consent = true;
+    cfg.scope = CaptureScope::FullScreen { display: 2 };
+    let mut c = Client::new(cfg, client_end, backends);
+    c.start(T).unwrap();
+    let create: SessionCreate = serde_json::from_value(brain.expect("session.create")).unwrap();
+    assert_eq!(create.displays.iter().map(|d| d.id).collect::<Vec<_>>(), [2, 1]);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    assert_eq!(brain.expect("media.frame.meta")["display"], 2);
+    while !brain.idle() {}
+    let r = command(&mut brain, &mut c, json!([cmd("c1", "click 10 10")]));
+    assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+    let posted: Vec<String> = h.posted.borrow().iter().map(|(_, e)| e.to_string()).collect();
+    assert_eq!(
+        posted[0], "mouse_move -1269.5 -189.5",
+        "inside display 2, not display 1"
+    );
+}
+
+// ---------------------------------------------------------------- asking the user (Round 2, D2)
+
+/// A Drive session that asks the user through a scripted confirmer.
+fn asking_session(answers: &[Option<bool>]) -> (Client<MemTransport>, Brain, FakeHandles, fakes::FakeConfirmer) {
+    let (mut c, brain, h) = drive_session();
+    let asker = fakes::FakeConfirmer::answering(answers);
+    c.set_confirmer(Box::new(asker.clone()));
+    (c, brain, h, asker)
+}
+
+fn ask(brain: &mut Brain, c: &mut Client<MemTransport>, id: &str, countdown_s: f64) {
+    brain.say(
+        "confirm.request",
+        json!({"confirm_id": id, "cmd_id": "c1", "summary": "type \"hi\"", "countdown_s": countdown_s}),
+    );
+    c.pump(T).unwrap();
+}
+
+/// Run the session as the runner does (user input, then a short pump) until
+/// the brain gets a message or `within` is over. Returns its kind and data.
+fn next_within(brain: &mut Brain, c: &mut Client<MemTransport>, within: Duration) -> Option<(String, Value)> {
+    let end = Instant::now() + within;
+    while Instant::now() < end {
+        c.poll_user().unwrap();
+        c.pump(Duration::from_millis(10)).unwrap();
+        if let Some(Incoming::Text(t)) = brain.0.recv(Duration::from_millis(1)).unwrap() {
+            let v: Value = serde_json::from_str(&t).unwrap();
+            return Some((v["type"].as_str().unwrap().to_string(), v["data"].clone()));
+        }
+    }
+    None
+}
+
+fn reply_within(brain: &mut Brain, c: &mut Client<MemTransport>, within: Duration) -> Option<Value> {
+    let (kind, data) = next_within(brain, c, within)?;
+    assert_eq!(kind, "confirm.reply", "{data}");
+    Some(data)
+}
+
+#[test]
+fn a_yes_from_the_user_approves_the_step_and_the_next_command_posts() {
+    let (mut c, mut brain, h, asker) = asking_session(&[None, None, Some(true)]);
+    ask(&mut brain, &mut c, "k1", 60.0);
+    assert!(c.asking());
+    assert_eq!(
+        asker.asked.borrow().as_slice(),
+        [("type \"hi\"".to_string(), Duration::from_secs(55))]
+    );
+    assert!(brain.idle(), "nothing is answered before the user");
+    let reply = reply_within(&mut brain, &mut c, Duration::from_secs(3)).expect("a reply");
+    assert_eq!(reply, json!({"confirm_id": "k1", "approved": true}));
+    assert!(!c.asking());
+    assert_eq!(*asker.cancels.borrow(), 0);
+    assert!(
+        c.log.contains(&"confirm true: type \"hi\" (yes)".to_string()),
+        "{:?}",
+        c.log
+    );
+    let r = command(&mut brain, &mut c, json!([cmd("c1", "press a")]));
+    assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+    assert!(!h.posted.borrow().is_empty());
+}
+
+#[test]
+fn a_no_or_no_answer_denies_the_step() {
+    let (mut c, mut brain, h, asker) = asking_session(&[None, Some(false)]);
+    ask(&mut brain, &mut c, "k1", 60.0);
+    let reply = reply_within(&mut brain, &mut c, Duration::from_secs(2)).expect("a reply");
+    assert_eq!(reply, json!({"confirm_id": "k1", "approved": false}));
+    assert!(
+        c.log.contains(&"confirm false: type \"hi\" (no)".to_string()),
+        "{:?}",
+        c.log
+    );
+    assert_eq!(*asker.cancels.borrow(), 0, "the user closed it");
+    assert!(h.posted.borrow().is_empty());
+
+    // No answer: the question closes after its timeout (5 s at least) with No.
+    let (mut c, mut brain, _h, asker) = asking_session(&[]);
+    let start = Instant::now();
+    ask(&mut brain, &mut c, "k2", 0.0);
+    assert_eq!(asker.asked.borrow()[0].1, Duration::from_secs(5));
+    let reply = reply_within(&mut brain, &mut c, Duration::from_secs(7)).expect("a reply");
+    assert!(start.elapsed() >= Duration::from_millis(4900), "{:?}", start.elapsed());
+    assert_eq!(reply, json!({"confirm_id": "k2", "approved": false}));
+    assert_eq!(*asker.cancels.borrow(), 1, "the open box is closed");
+    assert!(
+        c.log.contains(&"confirm false: type \"hi\" (no answer)".to_string()),
+        "{:?}",
+        c.log
+    );
+}
+
+#[test]
+fn without_a_confirmer_every_step_is_denied_at_once_as_before() {
+    let (mut c, mut brain, _h) = drive_session();
+    ask(&mut brain, &mut c, "k1", 60.0);
+    assert_eq!(
+        brain.expect("confirm.reply"),
+        json!({"confirm_id": "k1", "approved": false})
+    );
+    assert!(!c.asking());
+    assert_eq!(c.cfg.confirm, ConfirmPolicy::Deny);
+}
+
+#[test]
+fn answering_with_the_mouse_or_keyboard_is_no_takeover() {
+    let (mut c, mut brain, h, _asker) = asking_session(&[]);
+    // The agent holds a key: any click would otherwise be a takeover.
+    command(&mut brain, &mut c, json!([cmd("c1", "hold control")]));
+    ask(&mut brain, &mut c, "k1", 60.0);
+    let key = UserEvent {
+        kind: UserEventKind::KeyDown { escape: false },
+        tag: 0,
+        t: 2.0,
+    };
+    c.set_user_monitor(monitor(vec![vec![CLICK, key], vec![esc(5.0)]]));
+    assert_eq!(c.poll_user().unwrap(), Decision::Ignore);
+    assert_eq!(c.poll_user().unwrap(), Decision::Ignore, "one Esc is not a stop");
+    assert!(brain.idle(), "no input.nack, no reply");
+    assert!(c.asking() && !c.stopped());
+    assert_eq!(h.held.borrow().names(), ["control"]);
+}
+
+#[test]
+fn escape_twice_while_asking_closes_the_question_and_stops() {
+    let (mut c, mut brain, _h, asker) = asking_session(&[]);
+    ask(&mut brain, &mut c, "k1", 60.0);
+    c.set_user_monitor(monitor(vec![vec![esc(1.0), esc(1.2)]]));
+    assert_eq!(c.poll_user().unwrap(), Decision::KillAll);
+    assert_eq!(
+        brain.expect("confirm.reply"),
+        json!({"confirm_id": "k1", "approved": false})
+    );
+    assert_eq!(brain.expect("computer.input.nack")["scope"], json!("escape"));
+    assert_eq!(*asker.cancels.borrow(), 1);
+    assert!(c.stopped() && !c.asking());
+    // Later questions are denied without asking.
+    ask(&mut brain, &mut c, "k2", 60.0);
+    assert_eq!(brain.expect("confirm.reply")["approved"], json!(false));
+    assert_eq!(asker.asked.borrow().len(), 1);
+}
+
+#[test]
+fn a_yes_waits_until_the_hand_leaves_the_mouse() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let moving = Rc::new(Cell::new(true));
+    let mover = |moving: Rc<Cell<bool>>| -> Box<dyn FnMut() -> Vec<UserEvent>> {
+        Box::new(move || {
+            if moving.get() {
+                vec![UserEvent {
+                    kind: UserEventKind::MouseMove,
+                    tag: 0,
+                    t: 0.0,
+                }]
+            } else {
+                Vec::new()
+            }
+        })
+    };
+    // Quiet gap: no reply while the mouse moves, then one soon after it stops.
+    let (mut c, mut brain, _h, _asker) = asking_session(&[Some(true)]);
+    c.set_user_monitor(mover(moving.clone()));
+    ask(&mut brain, &mut c, "k1", 60.0);
+    assert!(next_within(&mut brain, &mut c, Duration::from_millis(900)).is_none());
+    assert!(c.asking());
+    moving.set(false);
+    let stopped = Instant::now();
+    let reply = reply_within(&mut brain, &mut c, Duration::from_secs(1)).expect("a reply");
+    assert_eq!(reply["approved"], json!(true));
+    assert!(
+        stopped.elapsed() >= Duration::from_millis(250),
+        "{:?}",
+        stopped.elapsed()
+    );
+
+    // Cap: a mouse that never rests still gets the Yes after about 2 s.
+    let (mut c, mut brain, _h, _asker) = asking_session(&[Some(true)]);
+    c.set_user_monitor(mover(Rc::new(Cell::new(true))));
+    ask(&mut brain, &mut c, "k1", 60.0);
+    let start = Instant::now();
+    let reply = reply_within(&mut brain, &mut c, Duration::from_secs(4)).expect("a reply");
+    assert_eq!(reply["approved"], json!(true));
+    assert!(start.elapsed() >= Duration::from_millis(1900), "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_second_question_while_one_is_open_is_denied() {
+    let (mut c, mut brain, _h, asker) = asking_session(&[]);
+    ask(&mut brain, &mut c, "k1", 60.0);
+    ask(&mut brain, &mut c, "k2", 60.0);
+    assert_eq!(
+        brain.expect("confirm.reply"),
+        json!({"confirm_id": "k2", "approved": false})
+    );
+    assert_eq!(asker.asked.borrow().len(), 1);
+    assert!(c.asking(), "the first stays open");
+}
+
+#[test]
+fn the_end_of_the_task_or_of_the_run_closes_an_open_question() {
+    let (mut c, mut brain, _h, asker) = asking_session(&[]);
+    ask(&mut brain, &mut c, "k1", 60.0);
+    brain.say("computer.label.updated", json!({"label": "Paused"}));
+    c.pump(T).unwrap();
+    assert_eq!(
+        brain.expect("confirm.reply"),
+        json!({"confirm_id": "k1", "approved": false})
+    );
+    assert_eq!(*asker.cancels.borrow(), 1);
+    assert!(!c.asking());
+
+    let (mut c, mut brain, _h, asker) = asking_session(&[]);
+    ask(&mut brain, &mut c, "k1", 60.0);
+    drop(c);
+    assert_eq!(
+        brain.expect("confirm.reply"),
+        json!({"confirm_id": "k1", "approved": false})
+    );
+    assert_eq!(*asker.cancels.borrow(), 1);
+}

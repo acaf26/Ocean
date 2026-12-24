@@ -25,6 +25,7 @@ use freefall_client_core::protocol::{AxElement, BrainEvent, DisplayInfo, Mode};
 use freefall_client_core::safety::{Decision, InputArbiter};
 use freefall_client_core::transport::WsTransport;
 use freefall_client_core::{Client, ClientConfig};
+use freefall_windows::ownterm::{OWN_TERMINAL, Own};
 use freefall_windows::{CLIENT_NAME, win};
 
 const SECRET: &str = "fixture-secret-7f3a";
@@ -190,7 +191,7 @@ fn private_background_session_types_and_presses_through_ui_automation() {
     std::fs::create_dir_all(script.parent().unwrap()).unwrap();
     std::fs::write(&script, "done \"nothing yet\"\n").unwrap();
     let (_brain, url) = brain(&script);
-    win::init().unwrap();
+    win::init(true).unwrap();
     let fx = fixture();
 
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -205,7 +206,7 @@ fn private_background_session_types_and_presses_through_ui_automation() {
 
     // A Background session: focus-stealing UIA actions are refused (#747);
     // typing (SetValue) and pressing (Invoke) still run.
-    let mut b = win::backends(Some(target), true).unwrap();
+    let mut b = win::backends(Some(target), true, Own::none()).unwrap();
     let trees = Rc::new(RefCell::new(Vec::new()));
     let reads = Rc::new(RefCell::new(Vec::new()));
     let frames = Rc::new(RefCell::new(Vec::new()));
@@ -314,8 +315,8 @@ fn full_screen_capture_sends_the_primary_display() {
     }
     // Each step is logged first, so a crash in native code names its call.
     eprintln!("capture e2e: backends");
-    win::init().unwrap();
-    let mut b = win::backends(None, false).unwrap();
+    win::init(false).unwrap();
+    let mut b = win::backends(None, false, Own::none()).unwrap();
     let bounds = b.capture.display_bounds(1).unwrap();
     eprintln!("capture e2e: display 1 is {bounds:?}, grabbing");
     let plan = privacy::plan_capture(&CaptureScope::FullScreen { display: 1 }, bounds, &[]).unwrap();
@@ -369,8 +370,11 @@ fn the_hooks_see_the_users_escape_twice_and_ignore_the_agents() {
     assert!(decisions.contains(&Decision::KillAll), "{decisions:?}");
 }
 
-/// Drive mode is not reachable from the binary yet (runner.rs refuses it);
-/// this drives the real input backend directly on the runner's desktop.
+/// Drive mode is reachable from the binary after the per-run consent
+/// (`--mode drive`, typed `drive` or `--drive-consent`); this drives the real
+/// input backend directly on the runner's desktop. It is the only real
+/// desktop Drive has run on: not a physical PC, a scaled display or a
+/// second monitor (clients/windows/README.md, Drive mode).
 #[test]
 fn drive_holds_are_tracked_released_and_kept_on_the_target() {
     if !enabled() {
@@ -378,7 +382,8 @@ fn drive_holds_are_tracked_released_and_kept_on_the_target() {
     }
     use freefall_client_core::plan::PlannedEvent;
     use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-    win::init().unwrap();
+    // As the binary does for Drive: per-monitor DPI awareness v2 or an error.
+    win::init(true).unwrap();
     let fx = fixture();
     let deadline = Instant::now() + Duration::from_secs(10);
     let target = loop {
@@ -389,7 +394,7 @@ fn drive_holds_are_tracked_released_and_kept_on_the_target() {
         }
     };
     assert_eq!(target.pid, fx.pid);
-    let mut b = win::backends(Some(target), false).unwrap();
+    let mut b = win::backends(Some(target), false, Own::none()).unwrap();
     // SAFETY: reads key state only.
     let lshift_down = || unsafe { GetAsyncKeyState(0xA0) } < 0;
 
@@ -425,4 +430,82 @@ fn drive_holds_are_tracked_released_and_kept_on_the_target() {
             .contains("off_target_window")
     );
     assert!(b.input.held().is_empty(), "nothing went down");
+}
+
+#[test]
+fn drive_never_types_into_or_clicks_on_its_own_terminal() {
+    if !enabled() {
+        return;
+    }
+    use freefall_client_core::lines::Button;
+    use freefall_client_core::plan::PlannedEvent;
+    win::init(true).unwrap();
+    // Our own process is always ours; whatever else counts depends on how
+    // the runner started the test (a console, a terminal app, neither).
+    let detected = win::ownterm::detect(win::ownterm::front());
+    assert!(detected.pids().contains(&std::process::id()), "{detected:?}");
+    eprintln!(
+        "own windows: {:?}, own processes: {:?}",
+        detected.windows(),
+        detected.pids()
+    );
+
+    // Make the fixture "ours" (its process), and the window in front too:
+    // the checks then refuse before anything is sent.
+    let fx = fixture();
+    let front = win::ownterm::front();
+    let own = Own::new([front], [fx.pid]);
+    let mut b = win::backends(None, false, own).unwrap();
+    // A click inside the fixture's window (it sits at 120,120, 440x200).
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while win::find_target("freefall-fixture").is_err() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let click = [
+        PlannedEvent::MouseMove { x: 340.0, y: 220.0 },
+        PlannedEvent::MouseDown { button: Button::Left },
+        PlannedEvent::MouseUp { button: Button::Left },
+    ];
+    assert_eq!(b.input.post(&click, Mode::Drive, None), Err(OWN_TERMINAL.to_string()));
+    assert!(b.input.held().is_empty(), "nothing went down");
+    if front != 0 {
+        let typing = [PlannedEvent::Unicode { text: "x".into() }];
+        assert_eq!(b.input.post(&typing, Mode::Drive, None), Err(OWN_TERMINAL.to_string()));
+        assert!(b.input.held().is_empty());
+    } else {
+        eprintln!("no window in front on this desktop: the typing case is not checked");
+    }
+    // Nothing is ours: the same click is not refused by this check (it may
+    // still click the fixture, which is harmless).
+    let mut free = win::backends(None, false, Own::none()).unwrap();
+    assert_ne!(
+        free.input
+            .post(&[PlannedEvent::MouseMove { x: 340.0, y: 220.0 }], Mode::Drive, None),
+        Err(OWN_TERMINAL.to_string())
+    );
+}
+
+#[test]
+fn a_confirmation_box_closes_on_cancel_and_never_answers_yes() {
+    if !enabled() {
+        return;
+    }
+    use freefall_client_core::safety::Confirmer;
+    win::init(false).unwrap();
+    let mut c = win::confirm::WinConfirmer::new();
+    c.begin("e2e: press return (nothing will happen)", Duration::from_secs(30));
+    // The box comes up on its own thread; the session thread is never blocked.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !c.box_open() && Instant::now() < deadline {
+        assert_eq!(c.poll(), None, "no answer while the box is open");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(c.box_open(), "the box opened");
+    c.cancel();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while c.box_open() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!c.box_open(), "cancel closed the box");
+    assert_ne!(c.poll(), Some(true), "a cancelled question is never a Yes");
 }

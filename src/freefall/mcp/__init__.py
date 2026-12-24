@@ -1,4 +1,4 @@
-"""Freefall MCP tools. The app is the only live input backend."""
+"""Ocean MCP tools. The app is the only live input backend."""
 
 import asyncio
 import hmac

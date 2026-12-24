@@ -2,6 +2,8 @@
 //! agent, the session mode gates every command, and confirmations default to
 //! deny. Mirrors `KillSwitch` and `InputArbiter` in the Swift client.
 
+use std::time::Duration;
+
 use crate::protocol::Mode;
 
 /// Tag put on every input event the agent posts, so the monitor can tell agent
@@ -134,6 +136,31 @@ pub enum ConfirmPolicy {
     Approve,
 }
 
+/// Asks the user about one step (a `confirm.request`) without blocking the
+/// session: `begin` opens the question and returns at once, `poll` is called
+/// on every session pump until it answers, `cancel` closes an open question
+/// (Esc twice, the task ended, exit). A client with one answers only what the
+/// user chose; without one it answers from [`ConfirmPolicy`]. `summary` is
+/// data from the brain: shown, never interpreted.
+pub trait Confirmer {
+    fn begin(&mut self, summary: &str, timeout: Duration);
+    /// `Some(true)` only for the user's own Yes; `Some(false)` for No or
+    /// anything else that ended the question; `None` while it is open.
+    fn poll(&mut self) -> Option<bool>;
+    fn cancel(&mut self);
+}
+
+/// How long a question stays open: five seconds less than the brain waits
+/// (`countdown_s`, 60 today), between 5 and 55 seconds. No answer is No.
+pub fn confirm_timeout(countdown_s: f64) -> Duration {
+    let s = if countdown_s.is_finite() {
+        countdown_s - 5.0
+    } else {
+        5.0
+    };
+    Duration::from_secs_f64(s.clamp(5.0, 55.0))
+}
+
 /// May a command with `cmd_mode` run in a session in `session_mode`?
 /// Err is the `bad_command` reason sent back.
 pub fn check_mode(session_mode: Mode, cmd_mode: Option<Mode>, drive_consent: bool, bound: bool) -> Result<(), String> {
@@ -226,5 +253,18 @@ mod tests {
         );
         assert!(check_mode(Mode::Guide, Some(Mode::Guide), true, true).is_err());
         assert_eq!(ConfirmPolicy::default(), ConfirmPolicy::Deny);
+    }
+
+    #[test]
+    fn a_question_closes_before_the_brain_stops_waiting() {
+        let secs = |c: f64| confirm_timeout(c).as_secs_f64();
+        assert_eq!(secs(60.0), 55.0);
+        assert_eq!(secs(30.0), 25.0);
+        assert_eq!(secs(3.0), 5.0);
+        assert_eq!(secs(0.0), 5.0);
+        assert_eq!(secs(-10.0), 5.0);
+        assert_eq!(secs(f64::NAN), 5.0);
+        assert_eq!(secs(f64::INFINITY), 5.0);
+        assert_eq!(secs(1e9), 55.0);
     }
 }

@@ -23,7 +23,7 @@ set -eu
 REPO='walidboulanouar/freefall'
 DMG_NAME=Freefall-macOS.dmg
 APPIMAGE_NAME=Freefall-linux-x86_64.AppImage
-MSI_NAME=Freefall-windows-x64.msi
+MSI_NAME=Ocean-windows-x64.msi
 SUMS_NAME=SHA256SUMS
 
 TMP=""

@@ -1,4 +1,4 @@
-//! Freefall client for Linux.
+//! Ocean client for Linux.
 //!
 //! The session, protocol, safety and privacy rules come from
 //! `freefall-client-core`. This crate adds the Linux backends:
@@ -72,7 +72,7 @@ pub fn disclosure(a: &Args) -> String {
         None => "your full screen (display 1)".into(),
     };
     format!(
-        "Freefall is sharing {what} with the brain at {} until this run ends. \
+        "Ocean is sharing {what} with the brain at {} until this run ends. \
          Press Esc twice to stop everything (on Wayland: the stop shortcut you confirm).",
         a.brain
     )
@@ -157,6 +157,12 @@ pub fn run_real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
         // What is shared, printed once the user said yes.
         consent: Some(Gate::terminal(a.yes).sharing(disclosure(a))),
         owner_token: None,
+        // Linux refuses Drive at the parser.
+        drive_consent: false,
+        // No way to ask here: every step that needs a confirmation is denied.
+        confirmer: None,
+        before_capture: Box::new(|| {}),
+        recorder: None,
     };
     runner::run_with_output(CLIENT_NAME, a, real.backends, hooks, output)
 }

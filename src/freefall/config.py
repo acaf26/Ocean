@@ -271,7 +271,7 @@ class Config:
     # ChatGPT plan (provider "chatgpt:"): runs the user's own Codex CLI. Off
     # unless that provider is picked. "" = find a trusted `codex` in the usual
     # install folders, then absolute PATH folders; else an absolute path. Never
-    # installed or downloaded by Freefall, and never set by ./freefall.toml.
+    # installed or downloaded by Ocean, and never set by ./freefall.toml.
     codex_bin: str = ""
     codex_effort: str = "low"  # reasoning effort per planner turn; "" = the model's default
 
@@ -306,6 +306,14 @@ class Config:
     kept_local: list[str] = field(default_factory=list, repr=False, compare=False)
     # How the app's planner choice and the user's config met (`_app_provider`).
     provider_note: str = field(default="", repr=False, compare=False)
+    # Set by `freefall serve` only. `picked`: the model picked with
+    # `freefall model` (model_pick.Watcher), read when a session starts.
+    # `keep_conversation`: serve --keep-conversation (server.Conversation).
+    picked: Any = field(default=None, repr=False, compare=False)
+    # `saved_keys`: the keys saved with `freefall keys` (winkeys.Saved), read
+    # again when a session starts.
+    saved_keys: Any = field(default=None, repr=False, compare=False)
+    keep_conversation: bool = field(default=False, repr=False, compare=False)
 
     # ---- secrets (never stored, read from env at call time) ----
     def api_key(self, vendor: str) -> str | None:
@@ -412,7 +420,7 @@ def _checked_ollama(value: Any) -> dict[str, Any]:
     return dict(value)
 
 
-INTERNAL_FIELDS = frozenset({"named", "kept_local", "provider_note"})
+INTERNAL_FIELDS = frozenset({"named", "kept_local", "provider_note", "picked", "saved_keys", "keep_conversation"})
 
 
 def _apply(cfg: Config, data: dict[str, Any]) -> set[str]:

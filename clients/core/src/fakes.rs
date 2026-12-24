@@ -3,13 +3,15 @@
 //! keyboard, so the whole client is testable on a Mac.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
+use std::time::Duration;
 
 use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input};
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode};
+use crate::safety::Confirmer;
 
 /// 1280x800 JPEG: white, a blue button-sized block in the middle.
 pub const FIXTURE_JPEG: &[u8] = include_bytes!("../fixtures/frame.jpg");
@@ -171,6 +173,37 @@ pub struct FakeProbe {
 impl ProcessProbe for FakeProbe {
     fn start_time(&self, pid: u32) -> Option<u64> {
         self.alive.borrow().get(&pid).copied()
+    }
+}
+
+/// A scripted way to ask: `poll` hands out `answers` in order (None once
+/// they run out: the user has not answered yet). Clones share the record,
+/// so a test keeps one and boxes the other into the session.
+#[derive(Default, Clone)]
+pub struct FakeConfirmer {
+    pub answers: Rc<RefCell<VecDeque<Option<bool>>>>,
+    /// Every question opened: the summary and how long it may stay open.
+    pub asked: Rc<RefCell<Vec<(String, Duration)>>>,
+    pub cancels: Rc<RefCell<u32>>,
+}
+
+impl FakeConfirmer {
+    pub fn answering(answers: &[Option<bool>]) -> Self {
+        let c = FakeConfirmer::default();
+        c.answers.borrow_mut().extend(answers.iter().copied());
+        c
+    }
+}
+
+impl Confirmer for FakeConfirmer {
+    fn begin(&mut self, summary: &str, timeout: Duration) {
+        self.asked.borrow_mut().push((summary.to_string(), timeout));
+    }
+    fn poll(&mut self) -> Option<bool> {
+        self.answers.borrow_mut().pop_front().flatten()
+    }
+    fn cancel(&mut self) {
+        *self.cancels.borrow_mut() += 1;
     }
 }
 

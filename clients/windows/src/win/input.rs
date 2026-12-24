@@ -3,8 +3,9 @@
 //! against the target's pid and start time; the pointer never moves.
 //! Drive mode: SendInput records tagged with EVENT_TAG in dwExtraInfo,
 //! refused while the user holds a modifier (keys the agent holds aside), kept
-//! on the target's window in Private mode; what the agent holds is tracked
-//! and released (`keys::drive`, `Input::release_all`).
+//! on the target's window in Private mode, never on Ocean's own terminal
+//! (`ownterm`); what the agent holds is tracked and released (`keys::drive`,
+//! `Input::release_all`).
 
 use std::time::Duration;
 
@@ -23,9 +24,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WindowFromPoint,
 };
 
-use super::{monitor, probe};
+use super::{monitor, ownterm as own_windows, probe};
 use crate::background::{self, Msg};
 use crate::keys::{self, EXTRA_INFO, Record};
+use crate::ownterm::{self, Own};
 use crate::winlist;
 
 /// Holds what the agent holds down in drive mode, so the modifier guard
@@ -35,6 +37,19 @@ pub struct WinInput {
     held: Held,
     /// The layout the keys in `held` went down with (public #1561).
     held_layout: keys::HeldLayout<HKL>,
+    /// Ocean's own terminal (Drive): never typed into, clicked or scrolled.
+    own: Own,
+}
+
+impl WinInput {
+    /// `own`: the windows and processes Drive must never reach
+    /// (`win::ownterm::detect`); `Own::none()` checks nothing.
+    pub fn new(own: Own) -> Self {
+        WinInput {
+            own,
+            ..WinInput::default()
+        }
+    }
 }
 
 fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
@@ -216,6 +231,33 @@ impl WinInput {
             &|vk| unsafe { GetAsyncKeyState(vk as i32) } < 0,
             &keys::held_vks(&self.held),
         )?;
+        let own = &self.own;
+        if !own.is_empty() {
+            // Never Ocean's own terminal: no keys while it is in front, no
+            // move, press or scroll on it. Checked before anything is sent.
+            let mut cursor = POINT::default();
+            // SAFETY: plain reads; results are checked before use.
+            let (cursor, front) = unsafe {
+                let _ = GetCursorPos(&mut cursor);
+                (cursor, GetForegroundWindow())
+            };
+            let own_at = |x: f64, y: f64| {
+                // SAFETY: a plain query; the window is only compared.
+                let h = unsafe {
+                    WindowFromPoint(POINT {
+                        x: x.floor() as i32,
+                        y: y.floor() as i32,
+                    })
+                };
+                own_windows::is_own_window(own, h)
+            };
+            ownterm::require_not_own(
+                events,
+                (cursor.x as f64, cursor.y as f64),
+                &own_at,
+                own_windows::is_own_window(own, front),
+            )?;
+        }
         if let Some(target) = target {
             // Private mode: the pointer and the keys stay on the bound app,
             // as in background mode. Checked before anything is sent.
@@ -255,7 +297,9 @@ impl WinInput {
             |held: &Held| keys::modifier_guard(&|vk| unsafe { GetAsyncKeyState(vk as i32) } < 0, &keys::held_vks(held));
         // SAFETY: a plain read.
         let front = || unsafe { GetForegroundWindow() }.0 as isize;
-        let on_target = |w: isize| target.is_none_or(|t| owned_by(HWND(w as *mut _), t));
+        let on_target = |w: isize| {
+            target.is_none_or(|t| owned_by(HWND(w as *mut _), t)) && !own_windows::is_own_window(own, HWND(w as *mut _))
+        };
         let mut watch = keys::TypingWatch::new(&user_input, &modifiers, &front, &on_target);
         let driven = keys::drive(
             events,

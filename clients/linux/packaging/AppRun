@@ -1,5 +1,5 @@
 #!/bin/sh
-# Freefall AppImage entry point.
+# Ocean AppImage entry point.
 #
 #   Freefall.AppImage [client flags]   start the brain on 127.0.0.1:8765 if
 #                                      none is running, then the client
@@ -45,9 +45,9 @@ need_pipewire() {
   [ -e "$HERE/usr/share/freefall/needs-libpipewire" ] || return 0
   "$PY" -I -c 'import ctypes; ctypes.CDLL("libpipewire-0.3.so.0")' 2>/dev/null && return 0
   {
-    echo "error: Freefall's Linux client needs PipeWire's library (libpipewire-0.3.so.0), and this system does not have it."
+    echo "error: Ocean's Linux client needs PipeWire's library (libpipewire-0.3.so.0), and this system does not have it."
     echo "Install it with: $(pipewire_install)"
-    echo "Then start Freefall again."
+    echo "Then start Ocean again."
   } >&2
   exit 1
 }
@@ -61,9 +61,9 @@ need_pipewire
 
 # Only the token made below proves a brain; never one from the environment.
 unset FREEFALL_OWNER_TOKEN FREEFALL_OWNER_BRAIN
-# A brain already listens: the client uses it. If it is another Freefall's
-# brain, which serves only the Freefall that started it, the client says so in
-# plain words and exits 3 (close the other Freefall first).
+# A brain already listens: the client uses it. If it is another Ocean's
+# brain, which serves only the Ocean that started it, the client says so in
+# plain words and exits 3 (close the other Ocean first).
 if listening; then
   exec "$CLIENT" "$@"
 fi

@@ -23,6 +23,7 @@ from pathlib import Path
 from websockets.asyncio.server import serve as listen
 from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgrade
 
+from ..clock import SessionClock
 from .dispatch import DryRunOnly, MissingKey
 from .session import Session
 
@@ -86,9 +87,27 @@ def _task_id_start() -> int:
     return _PROCESS_TASK_BASE + next(_HUB_TASK_BLOCKS) * _TASK_ID_BLOCK + 1
 
 
+class Conversation:
+    """The earlier tasks of the Ocean that started this brain, kept across
+    its sessions (`serve --keep-conversation`). The Windows client opens one
+    session per task, so without this a follow-up ("do that again") has no
+    context, and nothing would carry over when the user changes the model.
+    Only (time, mode, request, result, from_user) rows: the same rows, cap and
+    30 minutes a single session keeps. In memory only; gone with the brain."""
+
+    def __init__(self):
+        self.box = [[]]
+        self.clock = SessionClock()
+
+
 class Hub:
-    def __init__(self, cfg, owner_token=None):
+    def __init__(self, cfg, owner_token=None, pick=None, keep_conversation=False):
         self.cfg = cfg
+        # The model picked with `freefall model` (model_pick.Watcher): a new
+        # session gets the brain's config with that planner. None: never.
+        self.pick = pick or getattr(cfg, "picked", None)
+        keep = keep_conversation or getattr(cfg, "keep_conversation", False) is True
+        self.conversation = Conversation() if keep else None
         self.sessions = set()
         # A session that proves this token in session.create is the app that
         # started the brain: it may set the user's settings (Drive,
@@ -130,7 +149,11 @@ class Hub:
         if ws.request.path != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
-        s = Session(self.cfg, ws, task_ids=self.task_ids)
+        # Keys pasted with `freefall keys` since the last task (winkeys.Saved).
+        saved = getattr(self.cfg, "saved_keys", None)
+        if saved is not None:
+            saved.apply()
+        s = Session(self.pick.current() if self.pick else self.cfg, ws, task_ids=self.task_ids)
         try:
             async with asyncio.timeout(10):
                 raw = await ws.recv()
@@ -149,6 +172,8 @@ class Hub:
                 return
             s.owner = proof is not None
             s.owner_proof = proof
+            if s.owner and self.conversation is not None:
+                s.share_history(self.conversation)
             await s.create(first["data"])
             self.sessions.add(s)
             async for msg in ws:

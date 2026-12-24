@@ -463,7 +463,7 @@ def selected_key_report(cfg: Config, app_provider: str | None, app_key_saved: bo
         elif app_key_saved is False:
             lines.append(
                 f"FAIL: Freefall.app uses {app_provider}, but no {account} is saved in the app yet, so every "
-                "request in the app fails. Paste it in Freefall > Settings > Models."
+                "request in the app fails. Paste it in Ocean > Settings > Models."
             )
         else:
             lines.append(f"Freefall.app uses {app_provider}; could not check the Keychain for {account}.")
@@ -474,9 +474,9 @@ PERM_PANES = {
     "Screen Recording": (
         "Privacy_ScreenCapture",
         "Screen & System Audio Recording",
-        "Freefall cannot see the screen, so the model gets no frames.",
+        "Ocean cannot see the screen, so the model gets no frames.",
     ),
-    "Accessibility": ("Privacy_Accessibility", "Accessibility", "Freefall cannot press buttons or type in live mode."),
+    "Accessibility": ("Privacy_Accessibility", "Accessibility", "Ocean cannot press buttons or type in live mode."),
     "Input Monitoring": (
         "Privacy_ListenEvent",
         "Input Monitoring",
@@ -615,7 +615,7 @@ def _model_fixes(
     if app_name and app_account and app_key_saved is False:
         fixes.append(
             f"Freefall.app uses {app_name}, which needs {app_account}, but none is saved in the app, so "
-            f"every request in the app fails. Paste the key in Freefall > Settings > Models, or pick "
+            f"every request in the app fails. Paste the key in Ocean > Settings > Models, or pick "
             "Local there to use Ollama on this Mac with no key."
         )
 
@@ -628,7 +628,7 @@ def doctor_notes(cfg: Config) -> list[str]:
         vendor = _key_vendor(cfg.decider) or "openai"
         env = (cfg.key_envs.get(vendor) or [KEY_ENV_FOR.get(vendor, "OPENAI_API_KEY")])[0]
         notes.append(
-            f"The safety checker {cfg.decider} has no key, so Freefall uses the offline 'local' checker. "
+            f"The safety checker {cfg.decider} has no key, so Ocean uses the offline 'local' checker. "
             f"That works; set {env} for a smarter one."
         )
     return notes
@@ -725,10 +725,10 @@ def chatgpt_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str | 
     if not codex:
         if chatgpt.ownership_issue():
             line = "Codex CLI lookup skipped (file ownership checks unavailable on this platform)"
-            fix = "Freefall cannot verify Codex CLI file ownership. Choose another provider."
+            fix = "Ocean cannot verify Codex CLI file ownership. Choose another provider."
             return line, fix if selected else None
         return (
-            "Codex CLI not found (optional: lets Freefall use your ChatGPT plan, provider chatgpt:)",
+            "Codex CLI not found (optional: lets Ocean use your ChatGPT plan, provider chatgpt:)",
             chatgpt.INSTALL_HINT if selected else None,
         )
     state = (status or chatgpt.login_status)(codex)
@@ -1060,7 +1060,7 @@ async def _run_async(args, cfg: Config) -> int:
             except VoiceDecisionFailed:
                 out(
                     "voice decision failed. Speech was transcribed, but the model could not tell "
-                    "whether you were addressing Freefall. Check --decider and try again."
+                    "whether you were addressing Ocean. Check --decider and try again."
                 )
                 return 3
             except Exception as exc:
@@ -1186,7 +1186,7 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
                 warned_stt = True
             if not warned_decision and pipe.had_final_decision_failure:
                 out(
-                    "voice decision failed. Freefall could not tell if you were addressing it. "
+                    "voice decision failed. Ocean could not tell if you were addressing it. "
                     "Check --decider. Still listening."
                 )
                 warned_decision = True
@@ -1397,6 +1397,321 @@ def cmd_bench(args) -> int:
     return 0
 
 
+# ----------------------------------------------------------------------- model
+def cmd_model(args, ask=input) -> int:
+    """The model picker of the clients without a Settings window (Windows,
+    Linux): list what this computer can use, save the choice
+    (model_pick.py). A running brain uses it from the next task on."""
+    from . import model_pick
+
+    try:
+        base = _config_from_args(args)
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    _fill_user_env_keys(base)
+    _saved_keys(base).apply()
+    launch = model_pick.launch_named()
+    cfg = model_pick.Watcher(base, launch).current()
+    action = args.action or "pick"
+    if action == "show":
+        print(cfg.provider)
+        return 0
+    if action == "reset":
+        model_pick.clear(base)
+        print(f"Model pick removed. Ocean uses {base.provider}.")
+        return 0
+    if action == "get":
+        return _model_get(args, base, cfg, launch, ask)
+    rows: list = []
+    if action in ("list", "pick") or (args.spec or "").strip().isdigit():
+        rows, notes = model_pick.choices(cfg)
+        if action != "set":
+            for line in model_pick.menu(cfg, rows, notes):
+                print(line)
+    if action == "list":
+        return 0
+    if action == "set":
+        if not args.spec:
+            print("error: freefall model set needs a model, for example ollama:gemma4:e4b", file=sys.stderr)
+            return 2
+        answer = args.spec
+    else:
+        try:
+            answer = ask(
+                "Pick a number, type service:model, or type get to download a local model "
+                "(Enter keeps the current model): "
+            )
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+        if answer.strip().lower() in ("get", "download"):
+            print()
+            return _model_get(args, base, cfg, launch, ask)
+    try:
+        spec = model_pick.resolve(answer, rows)
+        if spec is None:
+            print(f"Model unchanged: {cfg.provider}")
+            return 0
+        spec = model_pick.check(spec, base)
+    except model_pick.PickError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    row = next((r for r in rows if r.spec == spec), None)
+    if row is not None and not row.usable:
+        print(f"error: {spec} {row.note}. Pick a model that takes images.", file=sys.stderr)
+        return 1
+    if launch:
+        print(
+            f"error: this launch names its model with {launch} ({base.provider}), so a pick would not be "
+            f"used. Remove {launch} to pick a model here.",
+            file=sys.stderr,
+        )
+        return 1
+    from .safety.egress import is_local
+
+    model_pick.write(base, spec)
+    if is_local("provider", spec, base):
+        where = "Nothing leaves this computer."
+    else:
+        where = f"Your screen goes to {row.where if row is not None else 'that service'}."
+    print(f"Model: {spec}. {where}")
+    print("The next task uses it. Earlier tasks in this Ocean window stay as context for the new model.")
+    return 0
+
+
+def _model_get(args, base: Config, cfg: Config, launch: str, ask) -> int:
+    """The download screen: current local models that take images, what each
+    needs, and the download through Ollama (local_models.py)."""
+    from . import local_models, model_pick
+
+    typed = (getattr(args, "spec", None) or "").strip() if getattr(args, "action", None) == "get" else ""
+    found = model_pick.ollama_models(cfg)
+    pulled = None if found is None else {name for name, _ in found}
+    total = local_models.total_memory_gb()
+    table = local_models.rows(pulled, total)
+    for line in local_models.menu(table, total):
+        print(line)
+    if pulled is None:
+        print("Ollama is not running on this computer. Install it from ollama.com (one installer), then come back.")
+    answer = typed
+    if not answer:
+        try:
+            answer = ask("Number to download, or any Ollama model name (Enter goes back): ").strip()
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+    if not answer:
+        return 0
+    row = None
+    if answer.isdigit():
+        n = int(answer)
+        if not 1 <= n <= len(table):
+            print(f"error: pick a number from 1 to {len(table)}", file=sys.stderr)
+            return 1
+        row = table[n - 1]
+        tag = row.entry.tag
+    else:
+        tag = answer.removeprefix("ollama:").strip()
+        row = next((r for r in table if r.entry.tag == tag), None)
+        if not tag or not all(ch.isalnum() or ch in "._-:/" for ch in tag):
+            print("error: that is not an Ollama model name, for example gemma4:e4b", file=sys.stderr)
+            return 1
+    if row is not None and row.state == "gone":
+        print(f"error: Ollama no longer offers {tag}. Pick another model.", file=sys.stderr)
+        return 1
+    if pulled is None:
+        return 1
+    if tag not in pulled:
+        if not typed:
+            size = f", {row.download_gb:.1f} GB" if row is not None else ""
+            warn = (
+                " It is too big for this computer's memory."
+                if row is not None and row.fit.startswith("too big")
+                else ""
+            )
+            try:
+                go = ask(f"Download {tag}{size}?{warn} Enter starts, n cancels: ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                go = "n"
+            if go not in ("", "y", "yes"):
+                print("Nothing downloaded.")
+                return 0
+        print(f"Downloading {tag}. This window can stay open; closing it stops the download, and it continues")
+        print("where it stopped next time.")
+        try:
+            for line in local_models.progress_lines(local_models.pull(cfg, tag)):
+                print(line, flush=True)
+        except local_models.PullError as exc:
+            print(f"error: {exc}.", file=sys.stderr)
+            return 1
+        except KeyboardInterrupt:
+            print("\nStopped. Download it again to continue where it stopped.")
+            return 1
+        print(f"{tag} is downloaded.")
+    else:
+        print(f"{tag} is already downloaded.")
+    spec = f"ollama:{tag}"
+    after = model_pick.ollama_models(cfg) or []
+    if any(name == tag and not vision for name, vision in after):
+        print(f"{tag} takes no images, so it cannot see the screen and cannot be picked.")
+        return 1
+    if launch:
+        print(f"This launch names its model with {launch}, so {spec} is not picked.")
+        return 0
+    if typed:
+        print(f"To use it: freefall model set {spec}")
+        return 0
+    try:
+        use = ask(f"Use {tag} now? Enter = yes, n = no: ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        use = "n"
+    if use not in ("", "y", "yes"):
+        print(f"Model unchanged: {cfg.provider}")
+        return 0
+    try:
+        model_pick.write(base, model_pick.check(spec, base))
+    except model_pick.PickError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"Model: {spec}. Nothing leaves this computer.")
+    print("The next task uses it. Earlier tasks in this Ocean window stay as context for the new model.")
+    return 0
+
+
+# ------------------------------------------------------------------------ keys
+def _key_rows(backend, environ) -> list[tuple[str, str, str]]:
+    """(provider, variable, state in plain words) for the settings screen."""
+    rows = []
+    for name, env in winkeys_providers():
+        try:
+            saved = bool(backend.read(env))
+        except Exception as exc:
+            rows.append((name, env, f"cannot be read: {exc}"))
+            continue
+        if saved:
+            state = "saved"
+        elif environ.get(env):
+            state = f"not saved here; {env} from the environment is used"
+        else:
+            state = "not saved"
+        rows.append((name, env, state))
+    return rows
+
+
+def winkeys_providers():
+    from .winkeys import PROVIDERS
+
+    return PROVIDERS
+
+
+def _key_provider(answer: str):
+    """The (name, variable) a number, provider name or variable names."""
+    answer = (answer or "").strip()
+    rows = winkeys_providers()
+    if answer.isdigit():
+        n = int(answer)
+        return rows[n - 1] if 1 <= n <= len(rows) else None
+    for name, env in rows:
+        if answer.lower() in (name.lower(), env.lower()):
+            return name, env
+    return None
+
+
+def cmd_keys(args, ask=input, secret=None, backend=None, environ=None) -> int:
+    """The settings screen for API keys of the Windows launcher: paste, replace
+    or remove the key of each hosted provider. Saved in Windows Credential
+    Manager (winkeys.py), never in a file, and never printed."""
+    import getpass
+
+    from . import winkeys
+
+    environ = os.environ if environ is None else environ
+    secret = getpass.getpass if secret is None else secret
+    if backend is None:
+        try:
+            backend = winkeys.store()
+        except Exception as exc:
+            print(f"error: Windows Credential Manager is not available: {exc}", file=sys.stderr)
+            return 1
+    if backend is None:
+        print(
+            "error: freefall keys saves keys in Windows Credential Manager, so it works on Windows only. "
+            "Here, set the key in the environment, for example: export OPENROUTER_API_KEY=...",
+            file=sys.stderr,
+        )
+        return 1
+
+    def show() -> None:
+        print("API keys. Saved in Windows Credential Manager for your Windows account, on this computer")
+        print("only. A saved key is never shown again and wins over an environment variable.")
+        print()
+        for i, (name, _env, state) in enumerate(_key_rows(backend, environ), 1):
+            print(f"  {i}  {name:<11} {state}")
+        print()
+
+    def save(name: str, env: str, value: str | None = None) -> int:
+        try:
+            if value is None:
+                value = secret(f"Paste the {name} API key and press Enter (it stays hidden; Enter alone cancels): ")
+            if not (value or "").strip():
+                print("Nothing changed.")
+                return 0
+            value = winkeys.clean(value)
+            backend.write(env, value)
+        except (EOFError, KeyboardInterrupt):
+            print("\nNothing changed.")
+            return 0
+        except winkeys.KeyStoreError as exc:
+            print(f"error: {exc}. Nothing changed.", file=sys.stderr)
+            return 1
+        print(f"{name} key saved ({len(value)} characters). The next task can use it.")
+        return 0
+
+    def remove(name: str, env: str) -> int:
+        try:
+            gone = backend.delete(env)
+        except winkeys.KeyStoreError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(f"{name} key removed." if gone else f"No {name} key was saved.")
+        if environ.get(env) and gone:
+            print(f"{env} is still set in the environment and is used instead.")
+        return 0
+
+    action = args.action or "screen"
+    if action == "list":
+        show()
+        return 0
+    if action in ("set", "delete"):
+        found = _key_provider(args.provider or "")
+        if found is None:
+            names = ", ".join(name.lower() for name, _ in winkeys_providers())
+            print(f"error: freefall keys {action} needs a provider: {names}", file=sys.stderr)
+            return 2
+        if action == "delete":
+            return remove(*found)
+        # Not a terminal (a script): the key is the first line of stdin.
+        piped = None if sys.stdin is None or sys.stdin.isatty() else sys.stdin.readline()
+        return save(*found, value=piped)
+    while True:
+        show()
+        try:
+            answer = ask("Number to paste or replace a key, d and a number to remove one (Enter goes back): ")
+        except (EOFError, KeyboardInterrupt):
+            return 0
+        answer = (answer or "").strip()
+        if not answer:
+            return 0
+        deleting = answer[:1].lower() == "d" and _key_provider(answer[1:]) is not None
+        found = _key_provider(answer[1:] if deleting else answer)
+        if found is None:
+            print("Type a number from the list.")
+        elif deleting:
+            remove(*found)
+        else:
+            save(*found)
+        print()
+
+
 # ---------------------------------------------------------------------- models
 def cmd_models(args) -> int:
     """Public model list of OpenRouter or Vercel AI Gateway, no key sent."""
@@ -1418,11 +1733,11 @@ def cmd_models(args) -> int:
         f"(catalog from {cat.date}, {cat.source})"
     )
     for m in models:
-        mark = "  tested with Freefall" if m.tested else ""
+        mark = "  tested with Ocean" if m.tested else ""
         caps = ",".join(c for c, on in (("images", m.vision), ("tools", m.tools)) if on) or "-"
         print(f"  {cat.vendor}:{m.id:<48} {caps:<13}{mark}")
     if not args.vision or not args.tools:
-        print(f"Freefall needs both: freefall models --provider {cat.vendor} --vision --tools")
+        print(f"Ocean needs both: freefall models --provider {cat.vendor} --vision --tools")
     return 0
 
 
@@ -1513,6 +1828,27 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--refresh", action="store_true", help="fetch now instead of using the cache (24 h)")
     m.set_defaults(func=cmd_models)
 
+    mp = sub.add_parser(
+        "model",
+        help="pick the model Ocean uses (Windows and Linux); a running brain uses it from the next task on",
+    )
+    mp.add_argument("action", nargs="?", choices=["pick", "list", "set", "show", "reset", "get"])
+    mp.add_argument(
+        "spec",
+        nargs="?",
+        help="with set: service:model, or a number from the list; with get: an Ollama model to download",
+    )
+    mp.add_argument("--config", help="TOML config path")
+    mp.set_defaults(func=cmd_model)
+
+    kp = sub.add_parser(
+        "keys",
+        help="Windows: paste, replace or remove the API key of each hosted provider (kept in Credential Manager)",
+    )
+    kp.add_argument("action", nargs="?", choices=["screen", "list", "set", "delete"])
+    kp.add_argument("provider", nargs="?", help="with set or delete: openrouter, openai, anthropic, gemini, deepseek")
+    kp.set_defaults(func=cmd_keys)
+
     rp = sub.add_parser("replay", help="print a recorded run (JSONL) with its timing table")
     rp.add_argument("run", nargs="?", default="runs", help="run file or runs/ directory (latest)")
     rp.set_defaults(func=cmd_replay)
@@ -1564,6 +1900,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="use a hosted safety checker or speech-to-text only when you named it (config file, "
         "FREEFALL_DECIDER / FREEFALL_STT or --decider / --stt), never just because its key is set",
     )
+    serve.add_argument(
+        "--keep-conversation",
+        action="store_true",
+        help="keep the earlier tasks (request and result) as context across the sessions of the Ocean "
+        "that started this brain, so a follow-up works after a model change. In memory only, 30 minutes",
+    )
     serve.set_defaults(func=cmd_serve)
     speech = sub.add_parser("speech-model", help="on-device speech-to-text: download, check or remove the model")
     speech.add_argument("action", choices=["install", "status", "remove"])
@@ -1571,9 +1913,15 @@ def build_parser() -> argparse.ArgumentParser:
         "model",
         nargs="?",
         default="parakeet:v3",
-        choices=["parakeet:v3", "canary:180m-flash", "whisper:small", "whisper:turbo"],
+        choices=["parakeet:v3", "canary:180m-flash", "whisper:small", "whisper:turbo", "whisper:ivrit-turbo"],
     )
     speech.set_defaults(func=cmd_speech_model)
+    speech_screen = sub.add_parser("speech", help="list the speech models for this computer and download one")
+    speech_screen.set_defaults(func=cmd_speech)
+    win = sub.add_parser("window", help="the Ocean window on Windows: ask, speak, pick the model, save keys")
+    win.add_argument("--client", required=True, help="path of freefall-windows.exe")
+    win.add_argument("--no-open", action="store_true", help="print the address instead of opening a window")
+    win.set_defaults(func=cmd_window)
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
     mcp.set_defaults(func=cmd_mcp)
@@ -1696,8 +2044,36 @@ def _notes_json(args, cfg, store) -> int:
     return 0 if out["ok"] else 1
 
 
-def serve_notes(cfg: Config) -> list[str]:
-    """Adjust cfg for an unattended brain and say what changed, in plain words."""
+def _fill_user_env_keys(cfg: Config, read=None) -> list[str]:
+    """On Windows, fill each key variable the config names that this process
+    lacks from the user's environment (HKCU\\Environment, winenv.py): a key
+    set after login otherwise never reaches the Start menu's brain. Returns
+    the names filled; never a value."""
+    from .winenv import fill_keys, key_names
+
+    return fill_keys(key_names(cfg.key_envs), read=read)
+
+
+def _saved_keys(cfg: Config, backend=None):
+    """The keys saved with `freefall keys` (winkeys.py), put into this
+    process's environment: a saved key wins over the same variable. Returns
+    the winkeys.Saved, to ask again later; its apply() gives names, never a
+    value."""
+    from .winenv import key_names
+    from .winkeys import PROVIDERS, Saved
+
+    names = [env for _, env in PROVIDERS] + key_names(cfg.key_envs)
+    return Saved(names, backend)
+
+
+def serve_notes(
+    cfg: Config,
+    from_user_env: list[str] | tuple[str, ...] = (),
+    from_saved: list[str] | tuple[str, ...] = (),
+) -> list[str]:
+    """Adjust cfg for an unattended brain and say what changed, in plain words.
+    `from_user_env`: key variables filled from the Windows user environment.
+    `from_saved`: key variables that hold a key saved with `freefall keys`."""
     notes = list(cfg.kept_local)  # public #1220, applied by load_config
     if not _vendor_has_key(cfg, cfg.decider):
         notes.append(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
@@ -1731,9 +2107,9 @@ def serve_notes(cfg: Config) -> list[str]:
             )
         elif sys.platform == "win32":
             notes.append(
-                f"model {cfg.provider} needs {env}, which is not set. Tasks will fail until you add "
-                f"{env} to your user environment variables and restart both the brain and Freefall, "
-                "or pick another model."
+                f"model {cfg.provider} needs {env}, which is not set. Tasks will fail until you type keys "
+                f"in the Ocean window and paste it (or add {env} to your user environment variables "
+                "and restart Ocean), or pick another model."
             )
         else:
             note = (
@@ -1746,7 +2122,14 @@ def serve_notes(cfg: Config) -> list[str]:
     elif key_vendor is not None:
         src = cfg.api_key_source(key_vendor)
         supplied = set(filter(None, (from_app or "").split(",")))
-        where = "from Freefall.app (Keychain)" if src in supplied else "from this environment"
+        if src in supplied:
+            where = "from Freefall.app (Keychain)"
+        elif src in from_saved:
+            where = "saved with freefall keys (Windows Credential Manager)"
+        elif src in from_user_env:
+            where = "from your Windows user environment variables"
+        else:
+            where = "from this environment"
         notes.append(f"model {cfg.provider} uses {src}, {where}")
     from .audio.stt import LOCAL_VENDOR, LocalURLError, language_name, loopback_url
 
@@ -1777,7 +2160,7 @@ def interpreter_line(executable: str | None = None, prefix: str | None = None, b
     elif prefix != base_prefix:
         origin = f"venv {prefix}"
     elif p.name == "python" and (p.parent / "AppRun").is_file() and (p.parent / "usr/bin/freefall-linux").is_file():
-        origin = "bundled in Freefall AppImage"
+        origin = "bundled in Ocean AppImage"
     else:
         origin = "not bundled"
     return f"brain python: {exe} (Python {platform.python_version()}, {origin})"
@@ -1807,6 +2190,11 @@ def cmd_serve(args):
     from .server import serve
 
     cfg = _config_from_args(args)
+    # Windows: keys set at User scope after login (setx) reach this brain too.
+    from_user_env = _fill_user_env_keys(cfg)
+    # Keys pasted in the launcher's settings (freefall keys) win over those.
+    saved_keys = _saved_keys(cfg)
+    from_saved = saved_keys.apply()
     if getattr(args, "runs_dir", None):
         cfg.log_sessions = True
     if getattr(args, "only_named_hosted", False):
@@ -1816,7 +2204,32 @@ def cmd_serve(args):
     print(interpreter_line(), flush=True)
     if cfg.provider_note:
         print(f"note: {cfg.provider_note}", flush=True)
-    for note in serve_notes(cfg):
+    # The model picked with `freefall model` (model_pick.py), unless this
+    # launch names its own; Freefall.app has its own picker and passes its
+    # choice (--app-provider). Read again whenever a session starts.
+    from . import model_pick
+
+    launch = model_pick.launch_named(getattr(args, "provider", None) or getattr(args, "app_provider", None))
+    picked = model_pick.Watcher(cfg, launch)
+    planner = picked.current().provider
+    if picked.problem:
+        print(f"note: {picked.problem}", flush=True)
+    elif planner != cfg.provider:
+        print(f"note: planner {planner}, picked with freefall model", flush=True)
+    # The notes are about the planner sessions will get; what they change
+    # (a checker or speech-to-text without its key) is the brain's own.
+    own, cfg.provider = cfg.provider, planner
+    try:
+        notes = serve_notes(cfg, from_user_env, from_saved)
+    finally:
+        cfg.provider = own
+    picked.refresh()
+    cfg.picked = picked
+    cfg.saved_keys = saved_keys
+    if saved_keys.problem:
+        print(f"note: {saved_keys.problem}", flush=True)
+    cfg.keep_conversation = bool(getattr(args, "keep_conversation", False))
+    for note in notes:
         print(f"note: {note}", flush=True)
     if os.environ.get("FREEFALL_EXIT_WITH_APP") == "1":
         exit_with_app()
@@ -1845,7 +2258,7 @@ def cmd_serve(args):
         print(f"error: port must be 0-65535, got {args.port}", file=sys.stderr)
         return 2
     print(
-        f"brain listening on ws://{args.host}:{args.port}/v1/session (provider={cfg.provider} decider={cfg.decider})",
+        f"brain listening on ws://{args.host}:{args.port}/v1/session (provider={planner} decider={cfg.decider})",
         flush=True,
     )
     try:
@@ -1866,6 +2279,28 @@ def cmd_serve(args):
         raise
     except KeyboardInterrupt:
         return 0
+
+
+def cmd_window(args) -> int:
+    """The Ocean window of the Windows launcher (window.py): the same things
+    its typed commands do, in one page served to this computer only."""
+    from . import window
+
+    try:
+        cfg = _config_from_args(args)
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    _fill_user_env_keys(cfg)
+    _saved_keys(cfg).apply()
+    return window.main(cfg, args.client, no_open=args.no_open)
+
+
+def cmd_speech(args) -> int:
+    """The speech screen of the Windows launcher (speech_pick.py)."""
+    from . import speech_pick
+
+    return speech_pick.run()
 
 
 def cmd_speech_model(args):

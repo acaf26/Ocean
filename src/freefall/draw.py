@@ -115,7 +115,7 @@ _ICON = re.compile(r"[a-z0-9.]{1,48}")
 REFUSED_ICONS = ("apple.logo", "applelogo")
 # A colour's alpha (#RRGGBBAA) is at least this: no near-invisible marks.
 MIN_ALPHA = 0x40
-# Text that asks the user for a credential: Freefall never asks on screen
+# Text that asks the user for a credential: Ocean never asks on screen
 # (a drawing that did could pass for a system prompt). Mirror: DrawParser.asksForSecret.
 _ASKS_SECRET = re.compile(
     r"\b(?:enter|type|give|send|share|tell|provide|paste|input|write|re-?enter|confirm|submit|say|read out|"

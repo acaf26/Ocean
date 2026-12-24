@@ -1,4 +1,4 @@
-# Freefall for Windows
+# Ocean for Windows
 
 The Windows client: the shared Rust core (`../core`) plus real Windows
 backends. One binary, `freefall-windows`, talks to the brain over the loopback
@@ -6,11 +6,13 @@ WebSocket like the macOS app does.
 
 ```
 freefall-windows [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
-                 [--mode dry-run|background|guide] [--private APP] [--seconds N]
+                 [--mode dry-run|background|guide|drive] [--private APP | --display N]
+                 [--seconds N] [--yes] [--drive-consent]
 freefall-windows --fake ...      # fake backends, any OS: nothing captured or touched
 ```
 
-Dry-run is the default. Full screen is the default capture scope; `--private
+Dry-run is the default. Full screen (display 1, the primary monitor) is the
+default capture scope; `--display N` shares display N instead. `--private
 APP` (the executable name, e.g. `notepad`) binds the session to the topmost
 running instance of that app (pid plus process creation time). Background
 mode needs `--private APP`: it only acts on the bound app, and a full-screen
@@ -62,16 +64,72 @@ the agent) applies while commands run or the agent holds a key or button,
 and not in background or guide mode, as in the macOS app: the rest of the
 batch never runs and held keys are let go.
 
-Esc twice may not reach Freefall while a window running as administrator
+Esc twice may not reach Ocean while a window running as administrator
 has focus: Windows does not pass input meant for an elevated window to a
 non-elevated process's hooks. Click a normal window first, or close the
 terminal running `freefall-windows`. The client says so before the first frame.
 
-Drive mode needs a consent UI the headless binary does not have, so
-`freefall-windows` refuses `--mode drive` today (TODO in
-`clients/core/src/runner.rs`). The drive fixes above are tested with fakes on
-any OS and, on the Windows runner, by `tests/e2e_windows.rs`; none has run on
-a real desktop yet.
+### Drive mode (experimental)
+
+`--mode drive` moves your real mouse and types with your real keyboard
+(`SendInput`). It runs only after your consent for that one run:
+
+- Without a flag, the client prints a notice (what Drive does, where:
+  display N or only the `--private` app's windows, how to stop it, what is
+  untested) and asks you to type `drive` and press Enter. Enter alone, `y`,
+  `yes` or anything else stops; no terminal (a pipe, a menu entry) stops.
+- `--drive-consent` (the same flag as the macOS headless client) gives it for
+  this run without the question, for scripts and the Start menu entry; the
+  notice is still printed.
+- The consent is never saved: every Drive run asks again. `--yes` accepts the
+  recipients only and never grants Drive; nothing the brain sends can set it.
+  It is asked first, before the brain starts or anything is captured; the
+  recipients question (Enter, or `--yes`) still follows.
+- Drive needs the brain this launch started (or the Start menu entry
+  started): the client proves its owner token. A brain started some other
+  way is refused before anything connects.
+- Drive and Background need per-monitor DPI awareness v2; if Windows forces
+  another (a compatibility setting on the exe), the run stops with what to
+  change instead of clicking in the wrong place.
+- Steps that need a confirmation (a step the brain's safety check holds for
+  your yes, such as sending or deleting) ask you in a topmost Yes/No box
+  titled "Ocean: allow this step?", in Drive and Background runs with a
+  terminal on stdin and without `--yes`. No is the default button, so a stray
+  Enter or Space denies; one Esc does nothing; no answer in 55 seconds is No;
+  Esc twice closes the box and stops everything. Clicking or typing to
+  answer is not a takeover. After Yes, the window that was in front before
+  the box must come back to the front, or the answer becomes No (an approved
+  `type` never lands somewhere else). Without a terminal on stdin (a pipe, a
+  file), with `--yes`, with `--fake`, and in dry-run and guide, these steps
+  are denied as before. Answers are never remembered.
+- Ocean never types into or clicks on its own terminal. It is decided once
+  at launch which windows are its own: the console window (and its owner),
+  every window of the processes above `freefall-windows` up to (not
+  including) Explorer, such as Windows Terminal, VS Code or conhost, and a
+  terminal window (Windows Terminal or conhost) that was in front when it
+  started. When a Drive run starts its first frame, that terminal is
+  minimized if it is in front (Windows activates the window behind it, and
+  the terminal is not in the frames), and it is restored when the run ends.
+  A Drive batch with keys or text while the terminal is in front, or that
+  moves, presses or scrolls on it, is refused before anything is sent with
+  `own_terminal`; the brain then gets another turn to click the right app
+  (at most twice in a row). When the run ends, whatever is waiting in the
+  console's input is dropped, so nothing the agent typed can become the
+  next command. Limit: Ocean cannot drive the terminal application that
+  hosts it (any window of that process), and an elevated terminal cannot be
+  minimized from a normal process.
+
+Status: tested with fakes on any OS and on the `windows-latest` CI runner's
+desktop (`tests/e2e_windows.rs`: holds, release, on-target), not yet on a
+physical PC, a scaled display or a second monitor. Reports welcome. Known
+limits: Esc twice may not arrive, and input may be dropped without an error,
+while a window running as administrator has focus (Windows blocks input to
+elevated windows from a normal process); a drag is sent as one move, down,
+move, up batch, which some apps may not follow.
+
+Safest first run: Notepad open, then
+`freefall-windows --mode drive --private notepad --text "type hello world"`
+(input stays on Notepad's windows), type `drive`. Then full screen.
 
 The session sends `platform: "windows"` in `session.create`, so the brain plans
 ctrl shortcuts (`cmd` is the Windows key there), the safety gate confirms
@@ -80,10 +138,55 @@ the Windows shell deny rules.
 
 Coordinates: the client is per-monitor DPI aware (v2), so global points are
 physical pixels and every display reports scale 1. Full-screen capture uses
-the primary monitor (display 1). At startup, `--private APP` picks the monitor
+the primary monitor (display 1), or display N with `--display N` (displays
+after 1 are numbered left to right, then top to bottom; an unknown N lists
+the displays there are). At startup, `--private APP` picks the monitor
 showing the largest part of the app's topmost visible window. It stays on
 that monitor for the session. If you move the app to another monitor, start
 a new session there.
+
+## Picking the model
+
+The Start menu window takes `model` at the task prompt (and `freefall model`
+does the same from the bundled brain:
+`brain\python\python.exe -I -B -m freefall.cli model`). It lists the models
+this computer can use now, one numbered row each, with who gets the screen:
+
+- a hosted service appears when its key is set (`OPENROUTER_API_KEY`,
+  `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
+  `DEEPSEEK_API_KEY`; a key saved with `keys` and the user environment
+  variables count), with the model
+  the benchmark picked for it;
+- every model pulled in Ollama on this computer, for example
+  `ollama:gemma4:e4b`. Ollama says whether a model takes images
+  (`capabilities`); one that does not cannot be picked, because it cannot
+  see the screen;
+- `fake:demo`, and any `service:model` typed in full.
+
+The choice is saved in `model-pick.json` in the data folder (`~\.freefall`).
+A running brain reads it when a session starts, and every task is a session,
+so the next task uses the new model; a task that is running keeps the one it
+started with. The client then names the new recipients and asks before the
+first frame, as it does whenever they change. A pick that stopped working
+(its key is gone) is not used, and the brain's window says so. A planner
+named for the launch (`--provider`, `FREEFALL_PROVIDER`) wins over the pick;
+`freefall model reset` removes it. Picking a model on this computer keeps
+the safety check and speech-to-text you did not name on it too; picking a
+hosted one never turns a hosted safety checker on.
+
+**The conversation follows the model.** The Start menu entry starts its
+brain with `--keep-conversation`: the brain keeps the last six tasks of the
+Ocean that started it (the request and how it ended, per mode, for 30
+minutes, in memory only) and gives them to the planner of the next task as
+untrusted context, the same rows the Mac app's Memory keeps within one
+session. So "do that again" works after a model change. A `freefall-windows`
+run from a terminal starts and stops its own brain: it uses the picked model
+and keeps no conversation.
+
+Not measured: no local model has been benchmarked on Windows
+(`model_picks.json` has no Ollama row), and none has run on a physical PC.
+A model on the CPU can take minutes per step; the Start menu entry gives
+every task five minutes (`--seconds 300`).
 
 ## Tests
 
@@ -115,7 +218,7 @@ particular apps, Windows versions and display configurations.
 
 ## Packaging
 
-`packaging/build-msi.ps1` builds `Freefall-<version>-x64.msi` (WiX 5, pinned):
+`packaging/build-msi.ps1` builds `Ocean-<version>-x64.msi` (WiX 5, pinned):
 the release client in `bin\` (added to PATH), the python.org Windows
 embeddable Python in `brain\python\` (version and SHA-256 pinned in the
 script), the brain and its dependencies next to it, `freefall-brain.cmd`
@@ -146,24 +249,67 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   client acts on nothing the brain sends (no command, element table or
   confirmation reply), and without it the run stops with "brain not
   verified" before any frame. The token never crosses the socket. If another
-  program (not a Freefall brain) holds the asked port, the client starts its
+  program (not a Ocean brain) holds the asked port, the client starts its
   brain on the next free one, up to 10 ports on. A brain started by hand
   (`freefall-brain.cmd`, no token) is used as it is, and the run prints
   "brain not verified: this launch did not start the brain".
 
 - **A second launch.** A brain started with a token serves only the
-  Freefall that started it. A second Start menu launch, or
+  Ocean that started it. A second Start menu launch, or
   `freefall-windows` in a terminal, while that brain runs is refused by
-  it: the client says "another Freefall is running ... Close that Freefall
-  first (on Windows, the "Freefall brain" window on the taskbar)" and exits
-  3, and the Start menu entry prints "Freefall is already running" at once
+  it: the client says "another Ocean is running ... Close that Ocean
+  first (on Windows, the "Ocean brain" window on the taskbar)" and exits
+  3, and the Start menu entry prints "Ocean is already running" at once
   instead of waiting a minute for a second brain that cannot get the port.
   If the first launch's brain window was closed, `freefall-windows` starts
   its own brain with a fresh token.
 
+- **Local models to download.** Type `download` at the task prompt (or `get`
+  in the model picker; `freefall model get`). It lists the newest model of
+  each family in Ollama's library that takes images (Gemma 4, Qwen 3.5 and
+  3.8, Ministral 3, Nemotron 3.5 Bolt, MiMo V2.6), with the download size,
+  a rough memory need and whether that fits this computer's memory. The
+  list is written by hand and dated (`src/freefall/local_models.py`); the
+  screen asks Ollama's registry for each tag's size as offered now and marks
+  a tag that is gone, and says so when the registry does not answer. A
+  number downloads that model through Ollama on this computer (`/api/pull`,
+  with progress) and offers to use it; any other Ollama model name works
+  too. Memory is an estimate and none of these models has been measured
+  with this app.
+- **Speak a request.** Type `talk` at the task prompt (or run
+  `freefall-windows --talk`): the client records the default microphone
+  (waveIn, PCM16 24 kHz mono) until Enter, at most 110 s, and sends it to the
+  brain, which transcribes it on this computer with a downloaded speech
+  model. Type `speech` (`freefall speech`) to list the models with their
+  download size and download one; `whisper:ivrit-turbo` is ivrit.ai's Whisper trained for
+  Hebrew. The
+  recording starts only after the recipients are accepted, is not written to
+  a file, and goes to a hosted speech service only when the launch names one
+  (`--stt`). Tested with a fake microphone and type-checked for Windows; not
+  yet run on a physical PC. `win/mic.rs`, `talk.rs`, `speech_pick.py`.
+- **API key settings.** Type `keys` (or `settings`) at the Start menu
+  window's task prompt, or run `freefall keys` with the bundled brain. It
+  lists OpenRouter, OpenAI, Anthropic, Gemini and DeepSeek; pick a number and
+  paste the key (hidden), `d` and a number removes one. Each key is a generic
+  credential of your Windows account in Credential Manager
+  (`Ocean:OPENROUTER_API_KEY` and so on; Windows encrypts it with your
+  logon secret, DPAPI), never a file, and is never printed. A saved key wins
+  over the same environment variable; the environment stays the fallback for
+  a provider with no saved key. The brain reads the saved keys again when a
+  task starts, so there is nothing to restart. `freefall keys set <provider>`
+  takes the key from piped stdin, `freefall keys delete <provider>` removes
+  it, and `FREEFALL_NO_SAVED_KEYS=1` turns reading them off.
 - **Keys and hosted services.** The brain the client or the Start menu entry
   starts keeps the keys set in the shell (that is where the planner's key
-  lives on Windows), but runs with `serve --only-named-hosted`: the safety
+  lives on Windows). A key variable the brain's process lacks is read from
+  your user environment variables (`HKCU\Environment`, where `setx` and the
+  Settings dialog put it), so a key set after you logged in works from the
+  Start menu without signing out; a variable set in the process wins, only
+  the key variables the brain's config names are read (never base URLs or
+  model choices), the value is never printed (the note says "uses
+  OPENROUTER_API_KEY, from your Windows user environment variables"), and
+  `FREEFALL_NO_USER_ENV_KEYS=1` turns this off. The brain runs with
+  `serve --only-named-hosted`: the safety
   check and speech-to-text use a hosted model only when you named one
   (`decider` / `stt` in the brain's config file, `FREEFALL_DECIDER` /
   `FREEFALL_STT`, or `--decider` / `--stt` to `freefall-brain.cmd`).
@@ -178,17 +324,24 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   config". `freefall-brain.cmd` run by hand does not add the flag.
 
 - **What a user sees.** The installer shows the license, its progress and a
-  last page that says where Freefall was installed and that it is in the
+  last page that says where Ocean was installed and that it is in the
   Start menu (WiX's UI extension, pinned to the WiX version). The Start menu
-  entry "Freefall" (all users) runs `freefall.cmd`. It first says that the
-  Windows preview plans each task and shows what it would do, and does not
-  click or type yet. It starts the brain in its own minimized window through
-  `freefall-brain.cmd`, unless a brain already answers. It waits up to a
-  minute for the connection check to pass (`freefall-windows --fake` with no
-  task: fake backends, so the check installs no input hooks and captures no
-  screen), then asks for tasks and runs each one with `freefall-windows` in
-  dry-run. `cmd.exe` runs both launchers, so no new program ships for them;
-  the build writes them with CRLF line ends. Apps and features lists Freefall
+  entry "Ocean" (all users) runs `freefall.cmd`. It first says that
+  Ocean plans each task and shows what it would do (dry-run) unless you
+  pick another mode, and that Drive is experimental. It starts the brain in
+  its own minimized window through `freefall-brain.cmd`, unless a brain
+  already answers. It waits up to a minute for the connection check to pass
+  (`freefall-windows --fake` with no task: fake backends, so the check
+  installs no input hooks and captures no screen), then asks for tasks and
+  runs each one with `freefall-windows` in dry-run. Typing `mode` instead of
+  a task picks the mode for this window: 1 dry-run, 2 background (asks for
+  the app, then `--mode background --private APP`), 3 drive (only when this
+  window started the brain; shows the Drive notice and needs `drive` typed,
+  then `--mode drive --drive-consent`). Acting modes get `--seconds 300`.
+  Enter alone keeps dry-run, and the choice is never saved. It calls
+  `timeout` (or `ping`) from `%SystemRoot%\System32`, so it does not need
+  System32 on PATH. `cmd.exe` runs both launchers, so no new program ships
+  for them; the build writes them with CRLF line ends. Apps and features lists Ocean
   with links to the project and its issues, and removes it.
 - **Package check.** Before installing anything, the `msi` CI job and the
   release job run `scripts/ci/check_msi.py tables` on the built MSI. It reads
@@ -259,7 +412,24 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   and the build fails if any staged file still names the checkout, the stage
   folder or the cargo home.
 
-It builds a file; it does not sign, upload or publish. The `msi` CI job runs it
+- **A setup .exe.** After the MSI, the build wraps it in
+  `Ocean-<version>-x64-setup.exe` (`FreefallSetup.wxs`, a WiX Burn bundle
+  with the bootstrapper extension pinned to the WiX version): one file to
+  download and run, with the license and progress pages, one elevation
+  prompt and one Apps and features entry that removes both. It carries
+  nothing but the MSI and downloads nothing. `check-setup.ps1` installs it
+  silently on the runner, checks the entry, the files, the Start menu entry
+  and the installed brain's model picker, removes it and checks that
+  nothing is left. Unsigned, like the MSI: SmartScreen says "unknown
+  publisher" the first time, and Smart App Control may block it.
+- **The download.** `.github/workflows/windows-installer.yml` ("Windows
+  installer") builds and checks both files when run by hand and keeps them
+  as artifacts; on a `windows-v<version>` tag it also publishes
+  `Ocean-windows-x64-setup.exe`, `Ocean-windows-x64.msi` and
+  `SHA256SUMS` as a pre-release. Install and test guide (Hebrew):
+  `docs/windows/INSTALL.he.md`.
+
+It builds files; it does not sign, upload or publish. The `msi` CI job runs it
 on every pull request, with Python 3.13 as the host.
 
 ```

@@ -6,6 +6,16 @@
   </picture>
 </h1>
 
+> **Ocean is a Windows build of [Freefall](https://github.com/walidboulanouar/freefall) (MIT, see [LICENSE](LICENSE)).**
+> It adds Drive mode on Windows from [partham20's fork](https://github.com/partham20/freefall), a model
+> picker (hosted models and local ones through Ollama, changed between tasks with the conversation kept),
+> API key settings kept in Windows Credential Manager, and a setup `.exe`. Download
+> `Ocean-windows-x64-setup.exe` from this repository's Releases.
+> Install and test guide (Hebrew): [docs/windows/INSTALL.he.md](docs/windows/INSTALL.he.md).
+> The product is called Ocean in the Windows installer, the Start menu and its windows. The code keeps
+> upstream's names (the `freefall` package and commands, `FREEFALL_*` variables, the Mac and Linux apps).
+> The rest of this page is upstream's README; its download links and badges point at the upstream project.
+
 <p align="center">
   <a href="https://github.com/walidboulanouar/freefall/actions/workflows/ci.yml"><img src="https://github.com/walidboulanouar/freefall/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
@@ -497,7 +507,7 @@ For models that use a 0–1000 grid, Guide scales each point of a pen or marker 
 
 While Freefall runs, it streams your screen to the model you pick, like other screen agents. The first time, one screen says so before any frame is sent: "Freefall sends your screen, your voice and the text of the app you are using to <provider>, while it is running." You accept it once. While it is connected, the menu bar shows what goes where: "Screen → OpenAI" while it works for you, "Shared with OpenAI when you ask" while idle, and "OpenRouter (Google model)" when a router passes your request on.
 
-The Windows and Linux previews do the same in the terminal. A run with `--text` prints the hosted services the brain reports and waits for Enter before the first frame; `--yes` accepts on the command line. The answer is kept in `~/.freefall/client-consent.json`, and a run that names a service you have not accepted asks again. A run without `--text` only checks the connection and sends no frame. `--fake` sends a test image, never your screen, and does not ask.
+The Windows and Linux previews do the same in the terminal. A run with `--text` prints the hosted services the brain reports and waits for Enter before the first frame; `--yes` accepts on the command line. The answer is kept in `~/.freefall/client-consent.json`, and a run that names a service you have not accepted asks again. A run without `--text` only checks the connection and sends no frame. `--fake` sends a test image, never your screen, and does not ask. On Windows, Drive mode (experimental: the real mouse and keyboard) asks again on every run: type `drive`, or pass `--drive-consent`. That answer is never saved, and `--yes` does not give it.
 
 | What | Whole screen (default) | Private mode (one app) |
 |---|---|---|

@@ -3,7 +3,8 @@
 //!
 //! Defaults are the safe ones: dry-run mode (plan, post nothing), full-screen
 //! capture unless the user picks Private mode, confirmations denied by a
-//! client without UI, Esc twice stops everything.
+//! client without UI, Esc twice stops everything. A client with a way to ask
+//! (a [`Confirmer`]) asks the user instead, without blocking the session.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -18,7 +19,7 @@ use crate::owner;
 use crate::plan::{self, Mapping};
 use crate::privacy::{self, CaptureScope, FrameGuard, TargetBinding};
 use crate::protocol::*;
-use crate::safety::{self, ConfirmPolicy, Decision, InputArbiter, UserEvent};
+use crate::safety::{self, ConfirmPolicy, Confirmer, Decision, EVENT_TAG, InputArbiter, UserEvent};
 use crate::transport::{Incoming, Transport};
 
 #[derive(Debug, Clone)]
@@ -54,16 +55,16 @@ impl ClientConfig {
 
 /// `start` with an owner token, when the brain did not prove it holds it.
 pub const NOT_OURS: &str = "brain not verified: the program at the brain's address did not prove it is the brain \
-     this launch started, so nothing was sent. Another program may hold the port; close Freefall and start it again";
+     this launch started, so nothing was sent. Another program may hold the port; close Ocean and start it again";
 
 /// The brain's close reason when it serves only the app that started it
 /// (in the brain's server/__init__.py).
 const OWNER_ONLY_REASON: &str = "serves only the app that started it";
 
-/// Said instead of a bare close when another Freefall's brain holds the port.
-pub const ANOTHER_FREEFALL: &str = "another Freefall is running, and its brain serves only the Freefall that started it, \
-     so this run sent nothing. Close that Freefall first (on Windows, the \"Freefall brain\" window on the taskbar), \
-     then start Freefall again";
+/// Said instead of a bare close when another Ocean's brain holds the port.
+pub const ANOTHER_FREEFALL: &str = "another Ocean is running, and its brain serves only the Ocean that started it, \
+     so this run sent nothing. Close that Ocean first (on Windows, the \"Ocean brain\" window on the taskbar), \
+     then start Ocean again";
 
 fn closed(reason: Option<String>) -> String {
     match reason {
@@ -72,7 +73,7 @@ fn closed(reason: Option<String>) -> String {
     }
 }
 
-/// A session refused because another Freefall started the brain gets the
+/// A session refused because another Ocean started the brain gets the
 /// plain words; any other error stays as it is.
 fn another_freefall(error: String) -> String {
     if error.contains(OWNER_ONLY_REASON) {
@@ -91,6 +92,21 @@ const KEEP_TABLES: usize = 8;
 const POINTER_REFUSAL_HINT: &str =
     "Background pointer input refused. Check that the requested point is inside the target window and unobstructed.";
 const KEYBOARD_REFUSAL_HINT: &str = "Background keyboard/text input refused. Check that the target window is still open and the intended field is selected.";
+
+/// After the user's Yes, the reply waits until they have been quiet this long,
+/// so the hand leaving the mouse does not interrupt the approved step...
+const SETTLE_QUIET: Duration = Duration::from_millis(300);
+/// ...but never longer than this.
+const SETTLE_CAP: Duration = Duration::from_secs(2);
+
+/// The question the user is being asked (a `confirm.request` in flight).
+struct Asking {
+    confirm_id: String,
+    summary: String,
+    deadline: Instant,
+    /// When the confirmer said Yes; the reply waits for the settle.
+    yes_at: Option<Instant>,
+}
 
 struct InputRefusal {
     cmd_id: String,
@@ -127,6 +143,7 @@ pub struct Client<T: Transport> {
     ids: u64,
     pub session: Option<String>,
     seq: u32,
+    audio_seq: u32,
     frames: VecDeque<(u32, Mapping)>,
     guard: FrameGuard,
     tables: VecDeque<(String, Vec<AxElement>)>,
@@ -151,6 +168,11 @@ pub struct Client<T: Transport> {
     pub results: Vec<CommandResult>,
     /// Local Windows diagnostics, kept separate from the session log and wire results.
     refusals: Vec<InputRefusal>,
+    /// Asks the user about a step. None: `cfg.confirm` answers, as before.
+    confirmer: Option<Box<dyn Confirmer>>,
+    asking: Option<Asking>,
+    /// When the user's own input (not the agent's) was last seen.
+    last_user: Option<Instant>,
 }
 
 impl<T: Transport> Client<T> {
@@ -164,6 +186,7 @@ impl<T: Transport> Client<T> {
             ids: 0,
             session: None,
             seq: 0,
+            audio_seq: 0,
             frames: VecDeque::new(),
             guard,
             tables: VecDeque::new(),
@@ -180,6 +203,9 @@ impl<T: Transport> Client<T> {
             labels: Vec::new(),
             results: Vec::new(),
             refusals: Vec::new(),
+            confirmer: None,
+            asking: None,
+            last_user: None,
         }
     }
 
@@ -189,6 +215,18 @@ impl<T: Transport> Client<T> {
 
     pub fn stopped(&self) -> bool {
         self.stopped
+    }
+
+    /// Ask the user about steps that need a confirmation, instead of
+    /// answering from `cfg.confirm`. Only a client that can really ask sets
+    /// one; nothing ever answers Yes for the user.
+    pub fn set_confirmer(&mut self, confirmer: Box<dyn Confirmer>) {
+        self.confirmer = Some(confirmer);
+    }
+
+    /// A question to the user is open (its reply not sent yet).
+    pub fn asking(&self) -> bool {
+        self.asking.is_some()
     }
 
     fn send(&mut self, kind: &str, data: &impl Serialize) -> Result<(), String> {
@@ -215,12 +253,12 @@ impl<T: Transport> Client<T> {
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
         }
-        // The brain uses the first display until the frame metadata arrives.
+        // The brain uses the first display until the frame metadata arrives:
+        // the one this session captures goes first (Private mode's, or
+        // --display N for full screen). Display 1 is already first.
         let mut displays = self.b.capture.displays();
-        if self.cfg.platform.as_deref() == Some("windows")
-            && let CaptureScope::Private { display, .. } = self.cfg.scope
-            && let Some(index) = displays.iter().position(|d| d.id == display)
-        {
+        let display = self.cfg.scope.display();
+        if let Some(index) = displays.iter().position(|d| d.id == display) {
             displays[..=index].rotate_right(1);
         }
         let mut create = SessionCreate {
@@ -287,6 +325,19 @@ impl<T: Transport> Client<T> {
 
     pub fn send_text(&mut self, text: &str) -> Result<(), String> {
         self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))
+    }
+
+    /// One chunk of push to talk: PCM16 little endian, 24 kHz mono.
+    pub fn send_audio(&mut self, pcm: &[u8]) -> Result<(), String> {
+        self.audio_seq += 1;
+        self.t
+            .send_binary(media::encode(MediaKind::AudioIn, self.now(), self.audio_seq, pcm))
+    }
+
+    /// The recording is over: the brain transcribes it and takes the words
+    /// as the request (`input.audio.end`).
+    pub fn end_audio(&mut self) -> Result<(), String> {
+        self.send(ev::INPUT_AUDIO_END, &json!({}))
     }
 
     /// Capture and send one frame if the scope allows it, then the target's
@@ -393,6 +444,7 @@ impl<T: Transport> Client<T> {
     /// Receive and handle at most one message, and carry on after a `wait`
     /// that is over. Returns early when a `wait` ends before `timeout`.
     pub fn pump(&mut self, timeout: Duration) -> Result<Option<BrainEvent>, String> {
+        self.poll_confirm()?;
         let left = |t: Instant| t.saturating_duration_since(Instant::now());
         let timeout = self.wake.map_or(timeout, |t| timeout.min(left(t)));
         let text = match self.t.recv(timeout)? {
@@ -414,6 +466,8 @@ impl<T: Transport> Client<T> {
                 if matches!(l.label.as_str(), "Paused" | "Listening") {
                     // The task ended. As on macOS, what is left never runs and
                     // nothing stays held; the brain forgets its holds here too.
+                    // An open question has nothing left to approve.
+                    self.cancel_confirm("the task ended")?;
                     self.queue.clear();
                     self.wake = None;
                     self.release_input();
@@ -425,6 +479,35 @@ impl<T: Transport> Client<T> {
             BrainEvent::Commands(c) => {
                 self.queue.extend(c.cmds.iter().cloned());
                 self.run_queue()?;
+            }
+            BrainEvent::ConfirmRequest(r) if self.confirmer.is_some() => {
+                // One question at a time, and none after a stop: No at once.
+                if self.stopped || self.asking.is_some() {
+                    let why = if self.stopped {
+                        "stopped"
+                    } else {
+                        "another question is open"
+                    };
+                    self.log.push(format!("confirm false: {} ({why})", r.summary));
+                    return self.send(
+                        ev::CONFIRM_REPLY,
+                        &ConfirmReply {
+                            confirm_id: r.confirm_id.clone(),
+                            approved: false,
+                        },
+                    );
+                }
+                self.log.push(format!("confirm asked: {}", r.summary));
+                let timeout = safety::confirm_timeout(r.countdown_s);
+                if let Some(c) = self.confirmer.as_mut() {
+                    c.begin(&r.summary, timeout);
+                }
+                self.asking = Some(Asking {
+                    confirm_id: r.confirm_id.clone(),
+                    summary: r.summary.clone(),
+                    deadline: Instant::now() + timeout,
+                    yes_at: None,
+                });
             }
             BrainEvent::ConfirmRequest(r) => {
                 let approved = self.cfg.confirm == ConfirmPolicy::Approve && !self.stopped;
@@ -463,6 +546,58 @@ impl<T: Transport> Client<T> {
             BrainEvent::TaskUpdated(_) | BrainEvent::Other(_) => {}
         }
         Ok(())
+    }
+
+    /// Carry an open question on: its answer, its deadline, the settle after
+    /// a Yes. Called on every pump, so frames, pings and the user-input
+    /// monitor go on while the user decides.
+    fn poll_confirm(&mut self) -> Result<(), String> {
+        let Some(asking) = self.asking.as_mut() else {
+            return Ok(());
+        };
+        let now = Instant::now();
+        if let Some(yes_at) = asking.yes_at {
+            let quiet_since = self.last_user.map_or(yes_at, |u| u.max(yes_at));
+            if now.duration_since(quiet_since) >= SETTLE_QUIET || now.duration_since(yes_at) >= SETTLE_CAP {
+                return self.finish_confirm(true, "yes");
+            }
+            return Ok(());
+        }
+        match self.confirmer.as_mut().and_then(|c| c.poll()) {
+            Some(true) => {
+                asking.yes_at = Some(now);
+                Ok(())
+            }
+            Some(false) => self.finish_confirm(false, "no"),
+            None if now >= asking.deadline => self.cancel_confirm("no answer"),
+            None => Ok(()),
+        }
+    }
+
+    /// Close an open question and answer No.
+    fn cancel_confirm(&mut self, why: &str) -> Result<(), String> {
+        if self.asking.is_none() {
+            return Ok(());
+        }
+        if let Some(c) = self.confirmer.as_mut() {
+            c.cancel();
+        }
+        self.finish_confirm(false, why)
+    }
+
+    /// Send the reply to the open question, log it, and forget it.
+    fn finish_confirm(&mut self, approved: bool, why: &str) -> Result<(), String> {
+        let Some(asking) = self.asking.take() else {
+            return Ok(());
+        };
+        self.log.push(format!("confirm {approved}: {} ({why})", asking.summary));
+        self.send(
+            ev::CONFIRM_REPLY,
+            &ConfirmReply {
+                confirm_id: asking.confirm_id,
+                approved,
+            },
+        )
     }
 
     /// Run queued commands up to a `wait` that is not over, and send their
@@ -724,14 +859,20 @@ impl<T: Transport> Client<T> {
     /// guide mode (the user keeps working elsewhere there). Esc twice applies
     /// in every mode. Both let go of whatever the agent holds.
     pub fn on_user_event(&mut self, e: UserEvent) -> Result<Decision, String> {
+        if e.tag != EVENT_TAG {
+            self.last_user = Some(Instant::now());
+        }
         let interrupts = !matches!(self.cfg.mode, Mode::Background | Mode::Guide);
-        let busy = interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty());
+        // Answering a question with the mouse or keyboard is no takeover.
+        let busy = interrupts && self.asking.is_none() && (!self.queue.is_empty() || !self.b.input.held().is_empty());
         let d = self.arbiter.observe(e, busy);
         let scope = match d {
             Decision::Ignore => return Ok(d),
             Decision::Interrupt => NackScope::UserInput,
             Decision::KillAll => {
                 self.stopped = true;
+                // Esc twice closes the question too: No, then the stop.
+                self.cancel_confirm("stopped")?;
                 NackScope::Escape
             }
         };
@@ -782,6 +923,8 @@ impl<T: Transport> Client<T> {
 /// Exit, an error or a panic: never leave a key or button down.
 impl<T: Transport> Drop for Client<T> {
     fn drop(&mut self) {
+        // An open question is closed and answered No (if the socket is up).
+        let _ = self.cancel_confirm("the run ended");
         let _ = self.release_input();
     }
 }

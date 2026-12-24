@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Build the Freefall MSI for Windows x64: the client and the bundled brain.
+  Build the Ocean MSI for Windows x64: the client and the bundled brain.
 
 .DESCRIPTION
   1. cargo build --locked --release of freefall-windows.
@@ -15,7 +15,9 @@
      (--require-hashes --no-deps, wheels only, PyPI only, no pip config), then
      the brain built offline from this checkout, by a host Python of the same
      minor version (the embeddable one has no pip).
-  4. WiX Toolset 5 (pinned) builds out\Freefall-<version>-x64.msi.
+  4. WiX Toolset 5 (pinned) builds out\Ocean-<version>-x64.msi.
+  5. The same WiX wraps that MSI in out\Ocean-<version>-x64-setup.exe
+     (FreefallSetup.wxs), the one file a user downloads and runs.
 
   It builds a file. It does not sign, upload or publish anything. It prints
   the shipped executables, DLLs and .pyd files that are not signed (the
@@ -233,6 +235,10 @@ if ($LASTEXITCODE -ne 0) { throw "the bundled brain does not import" }
 # What mcp needs of the pruned pywin32 (Job Objects for stdio child processes).
 & $Python -I -B -c "import pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities; print('pywin32 ok')"
 if ($LASTEXITCODE -ne 0) { throw "pywin32 as pruned does not import" }
+# On-device speech (the local-stt extra): a spoken request is transcribed on
+# this computer, so its runtime ships with the brain and must load.
+& $Python -I -B -c "import numpy, onnxruntime, onnx_asr; print('speech runtime ok', onnxruntime.__version__)"
+if ($LASTEXITCODE -ne 0) { throw "the on-device speech runtime (onnxruntime, onnx-asr, numpy) does not import" }
 # The launchers: freefall.cmd (the Start menu entry) starts the brain through
 # freefall-brain.cmd and asks for tasks; bin\freefall-brain.cmd runs that one
 # from PATH, which holds only bin\ (public #1105). cmd.exe runs them, so no
@@ -292,7 +298,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $Tools "wix.exe"))) {
   if ($LASTEXITCODE -ne 0) { throw "cannot install WiX $WixVersion" }
 }
 $Wix = Join-Path $Tools "wix.exe"
-$Msi = Join-Path $Out "Freefall-$Version-x64.msi"
+$Msi = Join-Path $Out "Ocean-$Version-x64.msi"
 # The UI extension (license, progress and last pages), pinned to the WiX
 # version, in a cache under out\ (wix reads .wix\extensions in the current
 # folder) so no extension from this machine's global cache is used.
@@ -312,3 +318,24 @@ $Hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Msi).Hash
 Write-Host "built $Msi"
 Write-Host "sha256 $Hash"
 Write-Host "Not signed and not published. Install for a test with: msiexec /i `"$Msi`""
+
+# The setup .exe: a WiX Burn bundle around the MSI above (FreefallSetup.wxs),
+# one file to download and run. Its bootstrapper extension is pinned to the
+# WiX version like the UI extension.
+Write-Host "setup .exe (WiX $WixVersion bundle)"
+$Setup = Join-Path $Out "Ocean-$Version-x64-setup.exe"
+$BalExt = "WixToolset.BootstrapperApplications.wixext/$WixVersion"
+Push-Location -LiteralPath $Out
+try {
+  & $Wix extension add $BalExt
+  if ($LASTEXITCODE -ne 0) { throw "cannot add $BalExt" }
+  & $Wix build (Join-Path $Here "FreefallSetup.wxs") -arch x64 -ext $BalExt `
+    -d "Version=$Version" -d "Msi=$Msi" -d "LicenseRtf=$LicenseRtf" -o $Setup
+  if ($LASTEXITCODE -ne 0) { throw "wix build of the setup failed" }
+} finally {
+  Pop-Location
+}
+$SetupHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Setup).Hash
+Write-Host "built $Setup"
+Write-Host "sha256 $SetupHash"
+Write-Host "Not signed and not published. Run it to install: `"$Setup`""
