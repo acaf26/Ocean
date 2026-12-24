@@ -539,6 +539,11 @@ def open_window(url: str, profile: Path, environ=None, popen=subprocess.Popen) -
                     f"--app={url}",
                     f"--user-data-dir={profile}",
                     "--window-size=1040,780",
+                    # A new profile gets every extension other programs install for
+                    # the whole computer, and each opens its welcome page in a window
+                    # of its own. The Ocean window needs none of them.
+                    "--disable-extensions",
+                    "--disable-sync",
                     "--no-first-run",
                     "--no-default-browser-check",
                 ]

@@ -266,4 +266,5 @@ def test_edge_is_opened_as_an_app_window_with_its_own_profile(tmp_path):
     )
     assert seen[0][0] == str(edge) and seen[0][1] == "--app=http://127.0.0.1:1/?t=x"
     assert f"--user-data-dir={tmp_path / 'profile'}" in seen[0]
+    assert "--disable-extensions" in seen[0] and "--no-first-run" in seen[0]
     assert window.open_window("u", tmp_path / "p2", {}, seen.append) is None
