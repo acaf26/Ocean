@@ -30,7 +30,7 @@ from urllib.parse import urlsplit
 
 from .config import Config, _is_loopback
 
-CATALOG_DATE = "2026-12-20"
+CATALOG_DATE = "2026-12-24"
 REGISTRY = "https://registry.ollama.ai"
 GB = 1000**3  # as ollama.com counts
 
@@ -45,17 +45,17 @@ class Entry:
 
 CATALOG: tuple[Entry, ...] = (
     Entry("ministral-3:3b", "Ministral 3 (Mistral)", 3.0, "smallest and fastest"),
-    Entry("qwen3.5:4b", "Qwen 3.5 (Alibaba)", 4.0),
+    Entry("qwen3.5:4b", "Qwen 3.5 (Alibaba)", 3.3),
+    Entry("gemma4:e2b", "Gemma 4 (Google)", 4.6),
     Entry("ministral-3:8b", "Ministral 3 (Mistral)", 6.0),
-    Entry("gemma4:e2b", "Gemma 4 (Google)", 7.5),
-    Entry("qwen3.5:9b", "Qwen 3.5 (Alibaba)", 7.6),
+    Entry("qwen3.5:9b", "Qwen 3.5 (Alibaba)", 6.6),
+    Entry("mimo-v2.6:9b", "MiMo V2.6 (Xiaomi)", 6.6),
+    Entry("gemma4:e4b", "Gemma 4 (Google)", 6.6),
     Entry("nemotron-3.5-bolt:e4b", "Nemotron 3.5 Bolt (NVIDIA)", 7.9, "built on Gemma 4"),
     Entry("gemma4:12b", "Gemma 4 (Google)", 8.0),
-    Entry("mimo-v2.6:9b", "MiMo V2.6 (Xiaomi)", 8.7),
     Entry("ministral-3:14b", "Ministral 3 (Mistral)", 9.1),
-    Entry("gemma4:e4b", "Gemma 4 (Google)", 9.5),
-    Entry("gemma4:26b", "Gemma 4 (Google)", 19.0, "for a PC with 32 GB or a large graphics card"),
-    Entry("qwen3.8:27b", "Qwen 3.8 (Alibaba)", 19.0, "for a PC with 32 GB or a large graphics card"),
+    Entry("qwen3.8:27b", "Qwen 3.8 (Alibaba)", 17.7, "for a PC with 32 GB or a large graphics card"),
+    Entry("gemma4:26b", "Gemma 4 (Google)", 18.7, "for a PC with 32 GB or a large graphics card"),
 )
 
 

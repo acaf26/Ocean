@@ -166,6 +166,37 @@ MODELS = {
         "whisper",
         "quantized",
     ),
+    # ivrit.ai's Whisper large-v3-turbo, trained for Hebrew (the base model
+    # ivrit-ai/whisper-large-v3-turbo is Apache 2.0; this is ivrit.ai's own
+    # ONNX build of it, in the same layout as whisper:turbo). It is always
+    # told the language: its training left language detection unreliable.
+    "whisper:ivrit-turbo": LocalModel(
+        "ivrit-whisper-large-v3-turbo-quantized",
+        "ivrit-ai/whisper-large-v3-turbo-onnx",
+        "edb17b6b65f60a299d4b620d043e15b60321e5ff",
+        {
+            "config.json": ("config.json", 1276, "5304ba6440479c7b550001fd4e8fbb86b31670d92922887b1db696de48fa9ab3"),
+            "vocab.json": ("vocab.json", 1036558, "e2aa043ef015641d363d8288e7c241c85e36a5c761fb303598e0710233344387"),
+            "added_tokens.json": (
+                "added_tokens.json",
+                34648,
+                "3c51f66c4c21f9e126970078f11ae77a78c74aee8df606ee9daba86e467108e0",
+            ),
+            "encoder_model_quantized.onnx": (
+                "onnx/encoder_model_quantized.onnx",
+                644795356,
+                "20712cd707881ae26b6dcf22ae207f23525f453e95c44410aa1caf7c540e53a4",
+            ),
+            "decoder_model_merged_quantized.onnx": (
+                "onnx/decoder_model_merged_quantized.onnx",
+                438115930,
+                "4a4c54c27c6ef63dbc33932c151d53a29bb86112fdc7c45c3eee420eb5bc3994",
+            ),
+        },
+        "whisper",
+        "quantized",
+        ("he",),
+    ),
 }
 DEFAULT = "parakeet:v3"
 

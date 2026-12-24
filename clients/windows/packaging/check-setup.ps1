@@ -117,10 +117,10 @@ Write-Host "API key settings: saved, listed and removed a key in Credential Mana
 $Speech = (& $Python -I -B -m freefall.cli speech-model status) -join "`n"
 if ($LASTEXITCODE -ne 0) { throw "freefall speech-model status exited $LASTEXITCODE" }
 if ($Speech -match "needs-runtime|unavailable") { throw "the installed brain has no speech runtime: $Speech" }
-if (-not ($Speech -match "whisper:turbo missing")) { throw "freefall speech-model status does not list whisper:turbo: $Speech" }
+if (-not ($Speech -match "whisper:ivrit-turbo missing")) { throw "freefall speech-model status does not list whisper:ivrit-turbo: $Speech" }
 $Screen = ("" | & $Python -I -B -m freefall.cli speech) -join "`n"
 if ($LASTEXITCODE -ne 0) { throw "freefall speech exited $LASTEXITCODE`: $Screen" }
-if (-not ($Screen -match "whisper:turbo\s+\d+ MB download")) { throw "the speech screen does not offer whisper:turbo: $Screen" }
+if (-not ($Screen -match "whisper:ivrit-turbo\s+\d+ MB download")) { throw "the speech screen does not offer whisper:ivrit-turbo: $Screen" }
 Write-Host "speech: the runtime loads and the speech screen lists the models"
 
 Write-Host "uninstall with the setup"

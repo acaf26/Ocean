@@ -1913,7 +1913,7 @@ def build_parser() -> argparse.ArgumentParser:
         "model",
         nargs="?",
         default="parakeet:v3",
-        choices=["parakeet:v3", "canary:180m-flash", "whisper:small", "whisper:turbo"],
+        choices=["parakeet:v3", "canary:180m-flash", "whisper:small", "whisper:turbo", "whisper:ivrit-turbo"],
     )
     speech.set_defaults(func=cmd_speech_model)
     speech_screen = sub.add_parser("speech", help="list the speech models for this computer and download one")

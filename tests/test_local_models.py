@@ -28,12 +28,12 @@ def test_the_list_is_current_small_enough_and_has_one_row_per_tag():
     # The families the list replaces are not offered.
     for old in ("llava", "llama3.2-vision", "minicpm-v", "moondream", "qwen3-vl", "gemma3"):
         assert not any(t.startswith(old) for t in tags), old
-    # A 16 GB PC has a choice that fits and one that is marked tight.
+    # A 16 GB PC has several that fit and is told which are too big; a
+    # 12 GB PC is told which are tight.
     fits = [local_models.fit(local_models.need_gb(e.download_gb), 16) for e in local_models.CATALOG]
-    assert (
-        fits.count("fits") >= 5
-        and any(f.startswith("tight") for f in fits)
-        and any(f.startswith("too big") for f in fits)
+    assert fits.count("fits") >= 5 and any(f.startswith("too big") for f in fits)
+    assert any(
+        local_models.fit(local_models.need_gb(e.download_gb), 12).startswith("tight") for e in local_models.CATALOG
     )
     assert local_models.fit(12, None) == ""
 
@@ -168,7 +168,7 @@ def test_get_downloads_the_picked_model_and_offers_to_use_it(cfg, monkeypatch, c
     code, asked, paths = get(cfg, monkeypatch, pulled, [str(row), "", ""])
     out = capsys.readouterr().out
     assert code == 0 and pulled == ["qwen3.5:4b"] and "/api/pull" in paths
-    assert "Download qwen3.5:4b, 4.0 GB?" in asked[1] and "Use qwen3.5:4b now?" in asked[2]
+    assert "Download qwen3.5:4b, 3.3 GB?" in asked[1] and "Use qwen3.5:4b now?" in asked[2]
     assert "100%" in out and "qwen3.5:4b is downloaded." in out
     assert "Model: ollama:qwen3.5:4b. Nothing leaves this computer." in out
     assert model_pick.read(cfg) == "ollama:qwen3.5:4b"

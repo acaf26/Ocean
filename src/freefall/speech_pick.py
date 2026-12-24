@@ -15,12 +15,14 @@ from dataclasses import dataclass
 from .audio import local_speech
 
 # What each model is for, in the launcher's words. Parakeet and Canary know
-# European languages only; Whisper detects the language, Hebrew included.
+# European languages only; Whisper detects the language, Hebrew included;
+# ivrit.ai's Whisper is trained for Hebrew and always transcribes as Hebrew.
 NOTES = {
     "parakeet:v3": "25 European languages, no Hebrew; fast",
     "canary:180m-flash": "English, German, French, Spanish; smallest",
     "whisper:small": "many languages, Hebrew included; lighter and less exact",
-    "whisper:turbo": "many languages, Hebrew included; the most exact here",
+    "whisper:turbo": "many languages, Hebrew included; detects the language",
+    "whisper:ivrit-turbo": "Hebrew only, trained for Hebrew by ivrit.ai; the best for Hebrew",
 }
 
 # Importing the speech runtime fails on a Windows without Microsoft's C++
@@ -55,8 +57,8 @@ def menu(listed: list[Row]) -> list[str]:
     ]
     for n, row in enumerate(listed, 1):
         state = "downloaded" if row.ready else f"{row.megabytes} MB download"
-        lines.append(f"  {n}. {row.spec:<18} {state:<17} {row.note}")
-    lines += ["", "For Hebrew, pick a Whisper model."]
+        lines.append(f"  {n}. {row.spec:<20} {state:<17} {row.note}")
+    lines += ["", "For Hebrew, pick whisper:ivrit-turbo."]
     return lines
 
 

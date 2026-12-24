@@ -31,9 +31,10 @@ def test_every_model_is_listed_with_its_size_and_a_note():
     turbo = next(r for r in listed if r.spec == "whisper:turbo")
     assert 1000 < turbo.megabytes < 1200
     text = "\n".join(speech_pick.menu(listed))
-    assert "whisper:small      downloaded" in text
+    assert "whisper:small        downloaded" in text
     assert f"{turbo.megabytes} MB download" in text
-    assert "not sent anywhere" in text and "Hebrew" in text
+    assert "not sent anywhere" in text and "For Hebrew, pick whisper:ivrit-turbo." in text
+    assert local_speech.MODELS["whisper:ivrit-turbo"].languages == ("he",), "always told the language"
 
 
 def test_a_number_downloads_that_model_and_shows_progress():
