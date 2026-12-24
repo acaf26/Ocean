@@ -268,3 +268,38 @@ def test_edge_is_opened_as_an_app_window_with_its_own_profile(tmp_path):
     assert f"--user-data-dir={tmp_path / 'profile'}" in seen[0]
     assert "--disable-extensions" in seen[0] and "--no-first-run" in seen[0]
     assert window.open_window("u", tmp_path / "p2", {}, seen.append) is None
+
+
+def test_edge_handing_the_window_to_another_process_does_not_close_ocean(cfg):
+    class Exited:
+        def poll(self):
+            return 0
+
+    class Running:
+        def poll(self):
+            return None
+
+    # The process that was started ended, but the page still asks: stay open.
+    assert window.quiet_limit(Exited()) == window.EXITED_QUIET_LIMIT_S > 60
+    assert window.quiet_limit(Running()) == window.quiet_limit(None) == window.QUIET_LIMIT_S
+
+    w, _ = make(cfg)
+    w.token = "t"
+    seen = {}
+
+    def opener(url):
+        seen["url"] = url
+        return Exited()
+
+    done = threading.Event()
+    threading.Thread(target=lambda: (window.serve(w, opener, say=lambda *_: None), done.set()), daemon=True).start()
+    for _ in range(200):
+        if "url" in seen:
+            break
+        threading.Event().wait(0.01)
+    threading.Event().wait(1.2)  # longer than one turn of the serve loop
+    base = seen["url"].split("/?")[0]
+    assert fetch(base + "/api/state?from=0", token="t")[0] == 200
+    assert not done.is_set()
+    w.close()
+    assert done.wait(3)

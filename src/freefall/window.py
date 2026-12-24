@@ -551,6 +551,21 @@ def open_window(url: str, profile: Path, environ=None, popen=subprocess.Popen) -
     return None
 
 
+# The page asks for the state every second; one that was hidden for minutes
+# is held back to once a minute.
+EXITED_QUIET_LIMIT_S = 75.0
+
+
+def quiet_limit(browser) -> float:
+    """How long the page may stay silent before the window counts as closed.
+    The Edge process this launcher started ending is not that sign by itself:
+    Edge often hands the window to another of its processes and exits at
+    once, with the window open. It only shortens the wait."""
+    if browser is not None and browser.poll() is not None:
+        return EXITED_QUIET_LIMIT_S
+    return QUIET_LIMIT_S
+
+
 def serve(window: Window, opener: Callable[[str], subprocess.Popen | None] | None = None, say=print) -> int:
     """Serve the page until the window is closed. Returns the exit code of
     `freefall window`: 0 after a normal close."""
@@ -572,10 +587,8 @@ def serve(window: Window, opener: Callable[[str], subprocess.Popen | None] | Non
             say(url if opener is None else "")
         window.last_seen = time.monotonic()
         while not window.closed.wait(0.5):
-            if browser is not None and browser.poll() is not None:
-                break
             now = time.monotonic()
-            if window.gone(now) or now - window.last_seen > QUIET_LIMIT_S:
+            if window.gone(now) or now - window.last_seen > quiet_limit(browser):
                 break
     except KeyboardInterrupt:
         pass  # Ctrl+C in the launcher's console closes the window like its X does
